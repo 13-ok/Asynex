@@ -1,0 +1,35 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAsynexAdmin() {
+      return isAuthenticated() && request.auth.token.role == 'asynex_admin';
+    }
+
+    function isSchoolAdmin(schoolId) {
+      return isAuthenticated() && 
+        request.auth.token.role == 'school_admin' && 
+        request.auth.token.schoolId == schoolId;
+    }
+
+    // Report cards PDF bucket
+    match /schools/{schoolId}/reports/{reportFileName} {
+      allow read: if isAuthenticated() && (
+        isAsynexAdmin() || 
+        request.auth.token.schoolId == schoolId
+      );
+      // Only Cloud Functions or School Admin can write generated report PDFs
+      allow write: if isAsynexAdmin() || isSchoolAdmin(schoolId);
+    }
+
+    // Syllabus templates and assets
+    match /syllabus/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAsynexAdmin();
+    }
+  }
+}

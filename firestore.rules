@@ -1,0 +1,185 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions for custom claims & roles
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAsynexAdmin() {
+      return isAuthenticated() && 
+        request.auth.token.email == 'asynex.catalyst@gmail.com';
+    }
+
+    function isSchoolAdmin(schoolId) {
+      return isAuthenticated() && (
+        (request.auth.token.role == 'school_admin' && request.auth.token.schoolId == schoolId) ||
+        (request.auth.token.email != null &&
+          exists(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)) &&
+          get(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)).data.role == 'school_admin' &&
+          get(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)).data.schoolId == schoolId) ||
+        (request.auth.token.email != null &&
+          get(/databases/$(database)/documents/schools/$(schoolId)).data.principalEmail == request.auth.token.email)
+      );
+    }
+
+    function isTeacher(schoolId) {
+      return isAuthenticated() && (
+        (request.auth.token.role == 'teacher' && request.auth.token.schoolId == schoolId) ||
+        (request.auth.token.email != null &&
+          exists(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)) &&
+          get(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)).data.role == 'teacher' &&
+          get(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)).data.schoolId == schoolId)
+      );
+    }
+
+    function isParentOrStudent(schoolId) {
+      return isAuthenticated() && 
+        (request.auth.token.role == 'parent' || request.auth.token.role == 'student') && 
+        request.auth.token.schoolId == schoolId;
+    }
+
+    function isSchoolActive(schoolId) {
+      return get(/databases/$(database)/documents/schools/$(schoolId)).data.active == true;
+    }
+
+    // Teacher assignment check helper: verifies teacher is explicitly assigned to grade + subject
+    function isAssignedTeacher(schoolId, grade, subject) {
+      let assignmentDoc = get(/databases/$(database)/documents/schools/$(schoolId)/teacherAssignments/$(request.auth.uid + '_' + string(grade) + '_' + subject));
+      return isTeacher(schoolId) && assignmentDoc != null && assignmentDoc.data.active == true;
+    }
+
+    // Public Homepage Demo Requests & Consultation Inquiries
+    match /demoRequests/{requestId} {
+      allow create: if request.resource.data.schoolName is string &&
+                       request.resource.data.phone is string;
+      allow read, update, delete: if isAsynexAdmin();
+    }
+
+    // Schools Collection
+    match /schools/{schoolId} {
+      allow read: if isAsynexAdmin() || (isAuthenticated() && (
+        request.auth.token.schoolId == schoolId ||
+        resource.data.principalEmail == request.auth.token.email ||
+        (request.auth.token.email != null &&
+          exists(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)) &&
+          get(/databases/$(database)/documents/userDirectory/$(request.auth.token.email)).data.schoolId == schoolId)
+      ));
+      allow create, delete: if isAsynexAdmin();
+      allow update: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+
+      // Users subcollection
+      match /users/{userId} {
+        allow read: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId)) || request.auth.uid == userId;
+        allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+      }
+
+      // Teacher assignments subcollection
+      match /teacherAssignments/{assignmentId} {
+        allow read: if isAsynexAdmin() || (isSchoolActive(schoolId) && (isSchoolAdmin(schoolId) || isTeacher(schoolId)));
+        allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+      }
+
+      // Students subcollection
+      match /students/{studentId} {
+        allow read: if isAsynexAdmin() || (isSchoolActive(schoolId) && (
+          isSchoolAdmin(schoolId) || 
+          isTeacher(schoolId) ||
+          (isParentOrStudent(schoolId) && (
+            (request.auth.token.assignedStudentIds != null && request.auth.token.assignedStudentIds.hasAny([studentId])) ||
+            request.auth.token.studentId == studentId
+          ))
+        ));
+        allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+      }
+
+      // CAS Assessments subcollection
+      match /assessments/{assessmentId} {
+        allow read: if isAsynexAdmin() || (isSchoolActive(schoolId) && (
+          isSchoolAdmin(schoolId) || 
+          isTeacher(schoolId) ||
+          (isParentOrStudent(schoolId) && (
+            (request.auth.token.assignedStudentIds != null && request.auth.token.assignedStudentIds.hasAny([resource.data.studentId])) ||
+            request.auth.token.studentId == resource.data.studentId
+          ))
+        ));
+        
+        // Only school admin or teacher can write marks, and only if school editing window is open
+        allow create, update: if isAsynexAdmin() || (
+          isSchoolActive(schoolId) && 
+          (isSchoolAdmin(schoolId) || isTeacher(schoolId)) &&
+          get(/databases/$(database)/documents/schools/$(schoolId)).data.editingWindowOpen == true
+        );
+          
+        allow delete: if isAsynexAdmin() || isSchoolAdmin(schoolId);
+      }
+
+      // Grade Bands
+      match /gradeBands/{bandId} {
+        allow read: if isAuthenticated() && (isAsynexAdmin() || request.auth.token.schoolId == schoolId);
+        allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+      }
+
+      // Announcements
+      match /announcements/{announcementId} {
+        allow read: if isAsynexAdmin() || (isSchoolActive(schoolId) && isAuthenticated() && request.auth.token.schoolId == schoolId);
+        allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+      }
+
+      // Messages (Parent <-> Principal only)
+      match /messages/{messageId} {
+        allow read, write: if isAsynexAdmin() || (isSchoolActive(schoolId) && (
+          isSchoolAdmin(schoolId) || 
+          (isParentOrStudent(schoolId) && resource.data.guardianId == request.auth.uid)
+        ));
+      }
+
+      // Activity Log
+      match /activityLog/{logId} {
+        allow read: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
+        allow create: if isAuthenticated() && request.auth.token.schoolId == schoolId;
+        allow update, delete: if false; // Immutable audit log
+      }
+    }
+
+    // Central Syllabus Studio (Managed by Asynex Group)
+    match /syllabus/{versionId} {
+      // Published versions are readable by any authenticated school user or public preview
+      allow read: if isAsynexAdmin() || resource.data.status == 'published' || isAuthenticated();
+      // Only Asynex Admins can edit or publish syllabus
+      allow write: if isAsynexAdmin();
+
+      match /chapters/{chapterId} {
+        allow read: if isAsynexAdmin() || get(/databases/$(database)/documents/syllabus/$(versionId)).data.status == 'published' || isAuthenticated();
+        allow write: if isAsynexAdmin();
+
+        match /indicators/{indicatorId} {
+          allow read: if isAsynexAdmin() || get(/databases/$(database)/documents/syllabus/$(versionId)).data.status == 'published' || isAuthenticated();
+          allow write: if isAsynexAdmin();
+        }
+      }
+    }
+
+    // Billing Invoices (Asynex Superadmin only)
+    match /invoices/{invoiceId} {
+      allow read, write: if isAsynexAdmin();
+    }
+
+    // Platform Logs (Support access log)
+    match /platform/supportAccessLog/{logId} {
+      allow read, write: if isAsynexAdmin();
+    }
+
+    // User Directory (maps Firebase Auth email to role & schoolId)
+    match /userDirectory/{email} {
+      allow read: if isAuthenticated() && (isAsynexAdmin() || request.auth.token.email == email);
+      allow write: if isAsynexAdmin() || (
+        isAuthenticated() &&
+        request.resource.data.schoolId is string &&
+        isSchoolAdmin(request.resource.data.schoolId) &&
+        request.resource.data.role != 'asynex_admin'
+      );
+    }
+  }
+}

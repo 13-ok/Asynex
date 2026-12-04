@@ -1,0 +1,172 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased selection:bg-blue-100 selection:text-asynex-900;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Large touch targets on mobile */
+  button, input, select, textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Hide scrollbar for clean horizontal tabs */
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Print Styles for A4 CDC Grade Sheet & Isolated Marksheet Printing */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 6mm 8mm 6mm 8mm;
+  }
+
+  /* Force background colors, gradients, badges, and exact graphics across all browsers */
+  *, *::before, *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: auto !important;
+    overflow: visible !important;
+  }
+
+  /*
+   * CRITICAL ISOLATION:
+   * When Report Card Modal is active, completely HIDE #root!
+   * This guarantees that ZERO area of the website (Header, navbar, dashboard cards,
+   * student lists, tables, buttons, footers) can ever bleed onto the printed marksheet.
+   */
+  body.report-card-modal-open #root,
+  body.cas-printing-active #root,
+  body:has(#report-card-portal) #root {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  /* Hide all non-printable buttons, controls, and toolbars */
+  .print\:hidden,
+  .no-print,
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
+  /* Reset portal modal backdrop so it does NOT produce dark overlay or fixed scrolling */
+  #report-card-portal,
+  .report-card-backdrop {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .report-card-modal-container {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .report-card-printable-body {
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  /* Marksheet Certificate Ornate Borders for Print */
+  .certificate-outer-border {
+    border: 2.5px solid #0f172a !important;
+    border-radius: 10px !important;
+    padding: 3px !important;
+    margin: 0 !important;
+  }
+
+  .certificate-inner-border {
+    border: 1.5px solid #d97706 !important; /* Amber/gold accent border */
+    border-radius: 8px !important;
+    padding: 12px 14px !important;
+    background: #ffffff !important;
+  }
+
+  /* Prevent awkward page break cuts inside logical certificate sections */
+  .print-avoid-break,
+  .certificate-header,
+  .certificate-student-matrix,
+  .certificate-summary-plaque,
+  .certificate-signatures,
+  .certificate-rubric,
+  tr,
+  thead,
+  tfoot {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Table styling for sharp print output */
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  th, td {
+    padding: 4px 6px !important;
+    font-size: 10px !important;
+    line-height: 1.25 !important;
+  }
+
+  /* Executive summary scorecard plaque print fidelity */
+  .summary-plaque {
+    background: #0f172a !important;
+    color: #ffffff !important;
+    border: 2px solid #f59e0b !important;
+    padding: 8px 12px !important;
+    border-radius: 10px !important;
+  }
+}
+

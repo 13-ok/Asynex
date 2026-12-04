@@ -1,0 +1,16 @@
+{
+  "short_name": "Asynex Siksha",
+  "name": "Asynex Siksha: Continuous Assessment System (CAS)",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "type": "image/svg+xml",
+      "sizes": "192x192 512x512"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#ffffff",
+  "theme_color": "#1e3a8a",
+  "display": "standalone",
+  "orientation": "portrait"
+}
