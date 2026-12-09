@@ -117,13 +117,22 @@ service cloud.firestore {
 
       // Grade Bands
       match /gradeBands/{bandId} {
-        allow read: if isAuthenticated() && (isAsynexAdmin() || request.auth.token.schoolId == schoolId);
+        allow read: if isAuthenticated() && (
+          isAsynexAdmin() ||
+          request.auth.token.schoolId == schoolId ||
+          isSchoolAdmin(schoolId) ||
+          isTeacher(schoolId)
+        );
         allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
       }
 
       // Announcements
       match /announcements/{announcementId} {
-        allow read: if isAsynexAdmin() || (isSchoolActive(schoolId) && isAuthenticated() && request.auth.token.schoolId == schoolId);
+        allow read: if isAsynexAdmin() || (isSchoolActive(schoolId) && isAuthenticated() && (
+          request.auth.token.schoolId == schoolId ||
+          isSchoolAdmin(schoolId) ||
+          isTeacher(schoolId)
+        ));
         allow write: if isAsynexAdmin() || (isSchoolAdmin(schoolId) && isSchoolActive(schoolId));
       }
 

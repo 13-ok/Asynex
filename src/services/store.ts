@@ -42,11 +42,14 @@ import {
 } from './seedData';
 import {
   provisionFirebaseAuthUser,
+  logoutFirebaseAuth,
   syncSchoolToFirestore,
+  deleteSchoolFromFirestore,
   syncUserToFirestore,
   syncSchoolSubdocToFirestore,
   deleteSchoolSubdocFromFirestore,
   syncInvoiceToFirestore,
+  deleteInvoiceFromFirestore,
   fetchDemoRequestsFromFirestore,
   updateDemoRequestInFirestore,
   deleteDemoRequestFromFirestore,
@@ -293,6 +296,7 @@ class AsynexStore {
     this.currentUser = null;
     localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
     this.clearViewAsAdmin();
+    logoutFirebaseAuth();
     this.notify();
   }
 
@@ -877,18 +881,21 @@ class AsynexStore {
   }
 
   public setSchoolAccess(schoolId: string, grant: boolean, pauseReason?: string) {
+    let updatedSchool: School | undefined;
     const schools = this.getSchools().map((s) => {
       if (s.id === schoolId) {
-        return {
+        updatedSchool = {
           ...s,
           active: grant,
           pauseReason: grant ? undefined : (pauseReason || 'Subscription payment overdue / Access paused by Asynex Group'),
           pausedAt: grant ? undefined : new Date().toISOString(),
         };
+        return updatedSchool;
       }
       return s;
     });
     saveToStorage(STORAGE_KEYS.SCHOOLS, schools);
+    if (updatedSchool) syncSchoolToFirestore(updatedSchool);
 
     // If revoked, disable or log users
     const users = this.getUsers().map((u) => {
@@ -899,7 +906,6 @@ class AsynexStore {
     });
     saveToStorage(STORAGE_KEYS.USERS, users);
 
-    const school = this.getSchoolById(schoolId);
     this.logActivity(
       schoolId,
       grant ? 'ACCESS_GRANTED' : 'ACCESS_REVOKED',
@@ -912,13 +918,16 @@ class AsynexStore {
     schoolId: string,
     updates: Partial<Pick<School, 'plan' | 'startDate' | 'expiryDate' | 'paymentStatus' | 'notes'>>
   ) {
+    let updatedSchool: School | undefined;
     const schools = loadFromStorage<School[]>(STORAGE_KEYS.SCHOOLS, []).map((s) => {
       if (s.id === schoolId) {
-        return { ...s, ...updates };
+        updatedSchool = { ...s, ...updates };
+        return updatedSchool;
       }
       return s;
     });
     saveToStorage(STORAGE_KEYS.SCHOOLS, schools);
+    if (updatedSchool) syncSchoolToFirestore(updatedSchool);
     this.notify();
   }
 
@@ -1024,6 +1033,7 @@ class AsynexStore {
     let invoices = this.getInvoices();
     invoices = invoices.filter((inv) => inv.id !== invoiceId);
     saveToStorage(STORAGE_KEYS.INVOICES, invoices);
+    deleteInvoiceFromFirestore(invoiceId);
     this.notify();
   }
 
@@ -1142,6 +1152,7 @@ class AsynexStore {
     target.active = false; // Disables access while in trash
 
     saveToStorage(STORAGE_KEYS.SCHOOLS, all);
+    syncSchoolToFirestore(target);
     this.logActivity(
       schoolId,
       'SCHOOL_MOVED_TO_TRASH',
@@ -1162,6 +1173,7 @@ class AsynexStore {
     target.active = true; // Re-enables access upon restoration
 
     saveToStorage(STORAGE_KEYS.SCHOOLS, all);
+    syncSchoolToFirestore(target);
     this.logActivity(
       schoolId,
       'SCHOOL_RESTORED',
@@ -1179,6 +1191,7 @@ class AsynexStore {
     // 1. Purge school record
     const remainingSchools = allSchools.filter((s) => s.id !== schoolId);
     saveToStorage(STORAGE_KEYS.SCHOOLS, remainingSchools);
+    deleteSchoolFromFirestore(schoolId);
 
     // 2. Purge users of this school (keep Superadmin)
     const allUsers = this.getUsers().filter(
@@ -1446,6 +1459,7 @@ class AsynexStore {
     // Also update schoolName on users belonging to this school
     const updatedSchool = schools.find((s) => s.id === schoolId);
     if (updatedSchool) {
+      syncSchoolToFirestore(updatedSchool);
       const users = this.getUsers().map((u) => {
         if (u.schoolId === schoolId) {
           return { ...u, schoolName: updatedSchool.name };
@@ -1469,13 +1483,16 @@ class AsynexStore {
   }
 
   public setEditingWindow(schoolId: string, isOpen: boolean) {
+    let updatedSchool: School | undefined;
     const schools = loadFromStorage<School[]>(STORAGE_KEYS.SCHOOLS, []).map((s) => {
       if (s.id === schoolId) {
-        return { ...s, editingWindowOpen: isOpen };
+        updatedSchool = { ...s, editingWindowOpen: isOpen };
+        return updatedSchool;
       }
       return s;
     });
     saveToStorage(STORAGE_KEYS.SCHOOLS, schools);
+    if (updatedSchool) syncSchoolToFirestore(updatedSchool);
     this.logActivity(
       schoolId,
       'EDITING_WINDOW_TOGGLED',
@@ -1998,6 +2015,7 @@ class AsynexStore {
         active: true,
       };
       all.push(newStudent);
+      syncSchoolSubdocToFirestore(schoolId, 'students', newStudent.id, newStudent);
       if (newStudent.guardianEmail) {
         this.ensureGuardianUser(newStudent);
       }

@@ -7,7 +7,7 @@ service firebase.storage {
     }
 
     function isAsynexAdmin() {
-      return isAuthenticated() && request.auth.token.role == 'asynex_admin';
+      return isAuthenticated() && request.auth.token.email == 'asynex.catalyst@gmail.com';
     }
 
     function isSchoolAdmin(schoolId) {

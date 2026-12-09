@@ -132,6 +132,26 @@ export function subscribeToFirebaseAuth(callback: (user: FirebaseUser | null) =>
 }
 
 /**
+ * Strip all `undefined` properties recursively so Firestore setDoc/addDoc/updateDoc never fail
+ * with `Unsupported field value: undefined`.
+ */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    const clean: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        clean[k] = stripUndefined(v);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+}
+
+/**
  * Save demo request / school consultation inquiry to Firestore
  */
 export async function saveDemoRequestToFirestore(requestData: {
@@ -149,7 +169,7 @@ export async function saveDemoRequestToFirestore(requestData: {
   }
   try {
     await addDoc(collection(db, 'demoRequests'), {
-      ...requestData,
+      ...stripUndefined(requestData),
       createdAt: serverTimestamp(),
       status: 'new',
       source: 'homepage_web_form'
@@ -200,12 +220,23 @@ export async function syncSchoolToFirestore(school: any): Promise<boolean> {
   try {
     const schoolRef = doc(db, 'schools', school.id);
     await setDoc(schoolRef, {
-      ...school,
+      ...stripUndefined(school),
       updatedAt: serverTimestamp()
     }, { merge: true });
     return true;
   } catch (e) {
     console.warn('Firestore school sync skipped/offline:', e);
+    return false;
+  }
+}
+
+export async function deleteSchoolFromFirestore(schoolId: string): Promise<boolean> {
+  if (!db || !schoolId) return false;
+  try {
+    await deleteDoc(doc(db, 'schools', schoolId));
+    return true;
+  } catch (e) {
+    console.warn('Firestore school delete skipped:', e);
     return false;
   }
 }
@@ -218,16 +249,17 @@ export async function syncUserToFirestore(user: any): Promise<boolean> {
   if (!db || !user?.id || !user?.email) return false;
   try {
     const { password, defaultPassword, ...safeUser } = user;
+    const cleanSafeUser = stripUndefined(safeUser);
     const cleanEmail = user.email.trim().toLowerCase();
     if (user.schoolId && user.schoolId !== 'asynex-hq') {
       await setDoc(doc(db, 'schools', user.schoolId, 'users', user.id), {
-        ...safeUser,
+        ...cleanSafeUser,
         email: cleanEmail,
         updatedAt: serverTimestamp()
       }, { merge: true });
     }
     await setDoc(doc(db, 'userDirectory', cleanEmail), {
-      ...safeUser,
+      ...cleanSafeUser,
       email: cleanEmail,
       updatedAt: serverTimestamp()
     }, { merge: true });
@@ -293,7 +325,7 @@ export async function syncSchoolSubdocToFirestore(
   if (!db || !schoolId || !docId) return false;
   try {
     await setDoc(doc(db, 'schools', schoolId, subcollection, docId), {
-      ...data,
+      ...stripUndefined(data),
       updatedAt: serverTimestamp()
     }, { merge: true });
     return true;
@@ -325,12 +357,23 @@ export async function syncInvoiceToFirestore(invoice: any): Promise<boolean> {
   if (!db || !invoice?.id) return false;
   try {
     await setDoc(doc(db, 'invoices', invoice.id), {
-      ...invoice,
+      ...stripUndefined(invoice),
       updatedAt: serverTimestamp()
     }, { merge: true });
     return true;
   } catch (e) {
     console.warn('Firestore invoice sync skipped:', e);
+    return false;
+  }
+}
+
+export async function deleteInvoiceFromFirestore(invoiceId: string): Promise<boolean> {
+  if (!db || !invoiceId) return false;
+  try {
+    await deleteDoc(doc(db, 'invoices', invoiceId));
+    return true;
+  } catch (e) {
+    console.warn('Firestore invoice delete skipped:', e);
     return false;
   }
 }
