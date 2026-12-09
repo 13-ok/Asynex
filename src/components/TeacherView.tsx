@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { store } from '../services/store';
 import { 
@@ -14,39 +14,61 @@ import { CAS_RATINGS } from '../utils/casCalculator';
 import { 
   CheckCircle, 
   AlertTriangle, 
-  Save, 
   BookOpen, 
   UserCheck, 
-  Clock, 
   Check, 
   Lock,
-  ChevronRight,
   History,
-  FileText,
   Users,
-  CheckCheck
+  CheckCheck,
+  Search,
+  Plus,
+  X,
+  LayoutGrid,
+  Table as TableIcon
 } from 'lucide-react';
 
 export const TeacherView: React.FC = () => {
   const { currentUser, currentSchool, t, lang } = useApp();
+  const isNe = lang === 'ne';
   const schoolId = store.getEffectiveSchoolId();
+  const [, setSyncTick] = useState(0);
 
-  // 1. Get ONLY assignments for this teacher
+  // Subscribe to store updates so cloud sync & newly added students/marks appear live
+  useEffect(() => {
+    const unsub = store.subscribe(() => setSyncTick((n) => n + 1));
+    return unsub;
+  }, []);
+
+  // 1. Get ONLY assignments for this teacher (case-insensitive email match)
   const allAssignments = store.getTeacherAssignments(schoolId);
   const myAssignments = allAssignments.filter(
-    (a) => a.teacherId === currentUser?.id || a.teacherEmail === currentUser?.email
+    (a) =>
+      a.teacherId === currentUser?.id ||
+      (a.teacherEmail && currentUser?.email && a.teacherEmail.trim().toLowerCase() === currentUser.email.trim().toLowerCase())
   );
 
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(myAssignments[0]?.id || '');
   const selectedAssignment = myAssignments.find((a) => a.id === selectedAssignmentId) || myAssignments[0];
 
-  // Syllabus Chapters for assigned grade & subject
+  // Fallback quick-select state if teacher has no class assigned yet
+  const [quickGrade, setQuickGrade] = useState<number>(1);
+  const [quickSection, setQuickSection] = useState<string>('A');
+  const [quickSubject, setQuickSubject] = useState<string>(store.getSubjects()[0] || 'Mathematics');
+
+  // Syllabus Chapters for assigned grade & subject (auto-generated if not custom-published)
   const syllabus = selectedAssignment 
     ? store.getPublishedSyllabus(selectedAssignment.grade, selectedAssignment.subject) 
     : undefined;
 
   const hiddenChapters = store.getHiddenChapters(schoolId);
-  const availableChapters = (syllabus?.chapters || []).filter((c) => !hiddenChapters.includes(c.id));
+  const allAvailableChapters = (syllabus?.chapters || []).filter((c) => !hiddenChapters.includes(c.id));
+
+  // Term filter & Chapter/Indicator selection
+  const [selectedTermFilter, setSelectedTermFilter] = useState<'all' | 1 | 2 | 3>('all');
+  const availableChapters = selectedTermFilter === 'all'
+    ? allAvailableChapters
+    : allAvailableChapters.filter((c) => c.term === selectedTermFilter);
 
   const [selectedChapterId, setSelectedChapterId] = useState<string>(availableChapters[0]?.id || '');
   const selectedChapter = availableChapters.find((c) => c.id === selectedChapterId) || availableChapters[0];
@@ -55,17 +77,51 @@ export const TeacherView: React.FC = () => {
   const [selectedIndicatorId, setSelectedIndicatorId] = useState<string>(selectedChapter?.indicators[0]?.id || '');
   const selectedIndicator = selectedChapter?.indicators.find((i) => i.id === selectedIndicatorId) || selectedChapter?.indicators[0];
 
-  // Active sub-tab: 'marking' vs 'remedial' vs 'coverage'
+  // Quick Add Custom Indicator modal/inline form
+  const [showAddIndicator, setShowAddIndicator] = useState(false);
+  const [newIndName, setNewIndName] = useState('');
+
+  // Active sub-tab & UI controls
   const [activeTab, setActiveTab] = useState<'marking' | 'remedial' | 'coverage'>('marking');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showUnmarkedOnly, setShowUnmarkedOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  // Students in this assigned class
-  const students = store.getStudents(schoolId).filter(
-    (s) => s.grade === selectedAssignment?.grade && s.section === selectedAssignment?.section
-  );
+  // Students in this assigned class (case-insensitive section matching)
+  const classStudents = store.getStudents(schoolId).filter((s) => {
+    if (!selectedAssignment) return false;
+    if (s.grade !== selectedAssignment.grade) return false;
+    const assignSec = selectedAssignment.section?.trim().toLowerCase();
+    if (!assignSec || assignSec === 'all') return true;
+    return s.section?.trim().toLowerCase() === assignSec;
+  }).sort((a, b) => Number(a.rollNo) - Number(b.rollNo));
 
-  // Assessments in this school
-  const [assessments, setAssessments] = useState<AssessmentRecord[]>(store.getAssessments(schoolId));
-  const [lastSavedTime, setLastSavedTime] = useState<string>('Autosaved');
+  // Assessments in this school (live from store)
+  const assessments = store.getAssessments(schoolId);
+  const [lastSavedMsg, setLastSavedMsg] = useState<string>(isNe ? 'स्वतः सुरक्षित' : 'Autosaved');
+
+  // Filtered students for display
+  const filteredStudents = classStudents.filter((student) => {
+    const matchesSearch =
+      !searchQuery.trim() ||
+      student.nameEn.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+      (student.nameNe && student.nameNe.includes(searchQuery.trim())) ||
+      String(student.rollNo).includes(searchQuery.trim());
+    if (!matchesSearch) return false;
+    if (showUnmarkedOnly && selectedIndicator) {
+      const hasMark = assessments.some(
+        (a) => a.studentId === student.id && a.indicatorId === selectedIndicator.id
+      );
+      return !hasMark;
+    }
+    return true;
+  });
+
+  const markedCountForIndicator = selectedIndicator
+    ? classStudents.filter((st) =>
+        assessments.some((a) => a.studentId === st.id && a.indicatorId === selectedIndicator.id)
+      ).length
+    : 0;
 
   // Remedial modal / card state
   const [remedialStudentId, setRemedialStudentId] = useState<string | null>(null);
@@ -77,16 +133,12 @@ export const TeacherView: React.FC = () => {
 
   const isEditingLocked = currentSchool?.editingWindowOpen === false;
 
-  const refreshData = () => {
-    setAssessments(store.getAssessments(schoolId));
-  };
-
-  // Quick Action: Set all students to 3 (Proficient)
+  // Quick Action: Set all students in filtered view to 3 (Proficient)
   const handleSetAllTo3 = () => {
     if (isEditingLocked) return;
     if (!selectedIndicator || !selectedChapter || !selectedAssignment) return;
 
-    students.forEach((student) => {
+    classStudents.forEach((student) => {
       store.saveAssessment({
         studentId: student.id,
         indicatorId: selectedIndicator.id,
@@ -102,17 +154,20 @@ export const TeacherView: React.FC = () => {
       });
     });
 
-    refreshData();
-    setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    setLastSavedMsg(
+      isNe
+        ? `${classStudents.length} जनाको तह ३ सुरक्षित गरियो (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`
+        : `Set all ${classStudents.length} students to Level 3 • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    );
   };
 
   // Single Student Rating Tap (1, 2, 3, 4) - Autosaved
-  const handleRatingClick = (studentId: string, rating: AssessmentRating) => {
+  const handleRatingClick = (student: Student, rating: AssessmentRating) => {
     if (isEditingLocked) return;
     if (!selectedIndicator || !selectedChapter || !selectedAssignment) return;
 
     store.saveAssessment({
-      studentId,
+      studentId: student.id,
       indicatorId: selectedIndicator.id,
       chapterId: selectedChapter.id,
       grade: selectedAssignment.grade,
@@ -123,8 +178,33 @@ export const TeacherView: React.FC = () => {
       enteredBy: currentUser?.name || 'Teacher',
     });
 
-    refreshData();
-    setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    setLastSavedMsg(
+      isNe
+        ? `सुरक्षित: ${student.nameEn} (तह ${rating})`
+        : `Saved: ${student.nameEn} → Level ${rating}`
+    );
+  };
+
+  const handleClearRating = (student: Student) => {
+    if (isEditingLocked || !selectedIndicator) return;
+    store.deleteAssessment(student.id, selectedIndicator.id);
+    setLastSavedMsg(isNe ? `हटाइयो: ${student.nameEn}` : `Cleared rating for ${student.nameEn}`);
+  };
+
+  const handleAddQuickIndicator = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAssignment || !selectedChapter || !newIndName.trim()) return;
+    const created = store.addQuickIndicator(
+      selectedAssignment.grade,
+      selectedAssignment.subject,
+      selectedChapter.id,
+      newIndName.trim()
+    );
+    if (created) {
+      setSelectedIndicatorId(created.id);
+      setNewIndName('');
+      setShowAddIndicator(false);
+    }
   };
 
   // Remark update
@@ -135,6 +215,8 @@ export const TeacherView: React.FC = () => {
     const existing = assessments.find(
       (a) => a.studentId === studentId && a.indicatorId === selectedIndicator.id
     );
+    // Avoid creating a synthetic rating if user just blurred an empty input on an unmarked student
+    if (!existing && !note.trim()) return;
 
     store.saveAssessment({
       studentId,
@@ -148,8 +230,6 @@ export const TeacherView: React.FC = () => {
       note,
       enteredBy: currentUser?.name || 'Teacher',
     });
-
-    refreshData();
   };
 
   // Assessment Method Change
@@ -173,15 +253,13 @@ export const TeacherView: React.FC = () => {
       method,
       enteredBy: currentUser?.name || 'Teacher',
     });
-
-    refreshData();
   };
 
   // Submit Remedial Re-assessment
   const handleSubmitRemedial = (recordId: string) => {
     if (isEditingLocked) return;
     if (!remedialNote.trim()) {
-      alert('Please specify the remedial teaching support given.');
+      alert(isNe ? 'कृपया उपचारात्मक शिक्षण विवरण लेख्नुहोस्।' : 'Please specify the remedial teaching support given.');
       return;
     }
 
@@ -192,10 +270,13 @@ export const TeacherView: React.FC = () => {
       currentUser?.name || 'Teacher'
     );
 
-    refreshData();
     setRemedialStudentId(null);
     setRemedialNote('');
-    alert('Remedial re-assessment recorded! The student’s calculated score has been updated to replace the initial score.');
+    alert(
+      isNe
+        ? 'उपचारात्मक मूल्याङ्कन सुरक्षित गरियो! नयाँ तहले पुरानो अङ्क प्रतिस्थापन गरेको छ।'
+        : 'Remedial re-assessment recorded! The student’s calculated score has been updated.'
+    );
   };
 
   // Toggle chapter coverage
@@ -257,26 +338,101 @@ export const TeacherView: React.FC = () => {
         </div>
       </div>
 
-      {/* Class / Subject Selection or Empty Assignment Notice */}
+      {/* Class / Subject Selection or Quick Self-Assign Setup */}
       {myAssignments.length === 0 ? (
-        <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center text-slate-500 shadow-2xs">
-          <BookOpen className="w-10 h-10 mx-auto text-slate-300 mb-2.5" />
-          <h4 className="font-semibold text-slate-800 text-sm">कुनै कक्षा तोकिएको छैन (No Classes Assigned Yet)</h4>
-          <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-            तपाईंको शिक्षक खाता तयार छ तर कुनै कक्षा वा विषय तोकिएको छैन। विद्यालय प्रशासन (School Admin) ले 'Teachers' ट्याबबाट कक्षा र विषय तोकेपछि मूल्याङ्कन फारम उपलब्ध हुनेछ।
-          </p>
+        <div className="bg-white rounded-xl border border-slate-200 p-6 sm:p-8 shadow-xs max-w-xl mx-auto space-y-4">
+          <div className="text-center">
+            <BookOpen className="w-10 h-10 mx-auto text-slate-400 mb-2" />
+            <h4 className="font-bold text-slate-900 text-base">
+              {isNe ? 'कक्षा र विषय छान्नुहोस् (Start Marking)' : 'Select Class & Subject to Start Marking'}
+            </h4>
+            <p className="text-xs text-slate-500 mt-1">
+              {isNe
+                ? 'तपाईंलाई कुनै कक्षा नतोकिएको हुनाले तलबाट आफूले पढाउने कक्षा र विषय छानी तुरुन्तै अङ्क प्रविष्टि सुरु गर्नुहोस्।'
+                : 'No class is assigned to your account yet. Pick the grade, section, and subject you teach below to start giving CAS marks immediately.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">{isNe ? 'कक्षा (Grade)' : 'Grade'}</label>
+              <select
+                value={quickGrade}
+                onChange={(e) => setQuickGrade(Number(e.target.value))}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
+              >
+                {[1, 2, 3, 4, 5].map((g) => (
+                  <option key={g} value={g}>Grade {g}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">{isNe ? 'सेक्सन (Section)' : 'Section'}</label>
+              <select
+                value={quickSection}
+                onChange={(e) => setQuickSection(e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
+              >
+                {['A', 'B', 'C', 'All'].map((sec) => (
+                  <option key={sec} value={sec}>{sec}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">{isNe ? 'विषय (Subject)' : 'Subject'}</label>
+              <select
+                value={quickSubject}
+                onChange={(e) => setQuickSubject(e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
+              >
+                {store.getSubjects().map((sub) => (
+                  <option key={sub} value={sub}>{sub}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!currentUser || !schoolId) return;
+              const created = store.assignTeacher({
+                schoolId,
+                teacherId: currentUser.id,
+                teacherName: currentUser.name,
+                teacherEmail: currentUser.email,
+                grade: quickGrade,
+                section: quickSection,
+                subject: quickSubject,
+              });
+              setSelectedAssignmentId(created.id);
+              const newSyl = store.getPublishedSyllabus(created.grade, created.subject);
+              const firstCh = newSyl?.chapters[0];
+              if (firstCh) {
+                setSelectedChapterId(firstCh.id);
+                setSelectedIndicatorId(firstCh.indicators[0]?.id || '');
+              }
+            }}
+            className="w-full h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition shadow-xs"
+          >
+            {isNe ? 'यो कक्षाको अङ्क प्रविष्टि खोल्नुहोस् →' : 'Open Marking Sheet for This Class →'}
+          </button>
         </div>
       ) : (
         <>
           {/* Class / Subject Selection */}
           <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex flex-wrap items-center gap-3">
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Assignment:</label>
+            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+              {isNe ? 'तोकिएको कक्षा:' : 'Class & Subject:'}
+            </label>
             <div className="flex flex-wrap gap-1.5">
               {myAssignments.map((a) => (
                 <button
                   key={a.id}
+                  type="button"
                   onClick={() => {
                     setSelectedAssignmentId(a.id);
+                    setSelectedTermFilter('all');
                     const newSyl = store.getPublishedSyllabus(a.grade, a.subject);
                     const firstCh = newSyl?.chapters[0];
                     if (firstCh) {
@@ -334,9 +490,9 @@ export const TeacherView: React.FC = () => {
             </div>
 
             {activeTab === 'marking' && (
-              <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
+              <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
                 <Check className="w-3.5 h-3.5 text-emerald-600" />
-                <span>{lastSavedTime}</span>
+                <span>{lastSavedMsg}</span>
               </div>
             )}
           </div>
@@ -348,15 +504,46 @@ export const TeacherView: React.FC = () => {
               {/* Chapter & Indicator Picker */}
               <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-xs space-y-4">
                 
-                {/* Chapters horizontal list */}
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-                    1. Select Syllabus Unit / Chapter (CDC Primary):
+                {/* Term Filter + Unit Selector */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      1. {isNe ? 'पाठ्यक्रम एकाइ / त्रैमासिक छान्नुहोस्:' : 'Select Term & Unit (CDC Primary):'}
+                    </div>
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                      {(['all', 1, 2, 3] as const).map((termOpt) => (
+                        <button
+                          key={String(termOpt)}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTermFilter(termOpt);
+                            const filteredChs = termOpt === 'all'
+                              ? allAvailableChapters
+                              : allAvailableChapters.filter((c) => c.term === termOpt);
+                            if (filteredChs[0]) {
+                              setSelectedChapterId(filteredChs[0].id);
+                              setSelectedIndicatorId(filteredChs[0].indicators[0]?.id || '');
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
+                            selectedTermFilter === termOpt
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {termOpt === 'all'
+                            ? (isNe ? 'सबै' : 'All')
+                            : (isNe ? `त्रैमासिक ${termOpt}` : `Term ${termOpt}`)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+
                   <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                     {availableChapters.map((ch) => (
                       <button
                         key={ch.id}
+                        type="button"
                         onClick={() => {
                           setSelectedChapterId(ch.id);
                           setSelectedIndicatorId(ch.indicators[0]?.id || '');
@@ -367,42 +554,81 @@ export const TeacherView: React.FC = () => {
                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        <span className="w-4 h-4 rounded-full bg-slate-200 text-slate-800 text-[10px] flex items-center justify-center font-bold">
+                        <span className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${
+                          selectedChapter?.id === ch.id
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-200 text-slate-800'
+                        }`}>
                           {ch.order}
                         </span>
-                        <span>{ch.nameEn}</span>
+                        <span>{isNe ? (ch.nameNe || ch.nameEn) : ch.nameEn}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {/* Indicator Select Buttons */}
+                {/* Indicator Select Buttons + Quick Add Custom Indicator */}
                 {selectedChapter && (
-                  <div>
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-                      2. Select Learning Indicator to Evaluate:
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        2. {isNe ? 'मूल्याङ्कन सूचक छान्नुहोस्:' : 'Select Learning Indicator to Mark:'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddIndicator(!showAddIndicator)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-md transition"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{isNe ? 'नयाँ सूचक थप्नुहोस्' : 'Add Indicator'}</span>
+                      </button>
                     </div>
-                    <div className="space-y-1.5">
+
+                    {showAddIndicator && (
+                      <form onSubmit={handleAddQuickIndicator} className="flex gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                        <input
+                          type="text"
+                          value={newIndName}
+                          onChange={(e) => setNewIndName(e.target.value)}
+                          placeholder={isNe ? 'नयाँ सिकाइ सूचक वा क्रियाकलापको नाम लेख्नुहोस्...' : 'e.g. Unit Test 1, Classwork, Oral Reading...'}
+                          className="flex-1 h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-900"
+                          required
+                        />
+                        <button
+                          type="submit"
+                          className="h-8 px-3 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                        >
+                          {isNe ? 'थप्नुहोस्' : 'Add'}
+                        </button>
+                      </form>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {selectedChapter.indicators.map((ind) => (
                         <button
                           key={ind.id}
+                          type="button"
                           onClick={() => setSelectedIndicatorId(ind.id)}
-                          className={`w-full text-left p-3 rounded-lg text-xs transition border flex items-center justify-between ${
+                          className={`w-full text-left p-3 rounded-lg text-xs transition border flex items-center justify-between gap-2 ${
                             selectedIndicator?.id === ind.id
-                              ? 'bg-slate-100 border-slate-400 text-slate-900 font-semibold'
+                              ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                           }`}
                         >
-                          <div>
-                            <div className="text-slate-900 font-medium">
-                              Indicator {ind.order}: {ind.nameEn}
+                          <div className="min-w-0">
+                            <div className={`font-semibold truncate ${selectedIndicator?.id === ind.id ? 'text-white' : 'text-slate-900'}`}>
+                              {ind.order}. {isNe ? (ind.nameNe || ind.nameEn) : ind.nameEn}
                             </div>
-                            <div className="text-slate-500 text-xs mt-0.5">
-                              {ind.nameNe}
+                            <div className={`text-[11px] truncate mt-0.5 ${selectedIndicator?.id === ind.id ? 'text-slate-300' : 'text-slate-500'}`}>
+                              {isNe ? ind.nameEn : ind.nameNe}
                             </div>
                           </div>
-                          <span className="text-[10px] bg-slate-50 px-2 py-0.5 rounded border border-slate-200 text-slate-600 font-mono">
-                            Max: 4 pts
+                          <span className={`text-[10px] px-2 py-0.5 rounded font-mono flex-shrink-0 ${
+                            selectedIndicator?.id === ind.id
+                              ? 'bg-white/15 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            1–4
                           </span>
                         </button>
                       ))}
@@ -410,36 +636,208 @@ export const TeacherView: React.FC = () => {
                   </div>
                 )}
 
-                {/* Quick Action Bar */}
-                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-slate-100">
-                  <div className="text-xs text-slate-500">
-                    Evaluating <strong>{students.length} students</strong> for Grade {selectedAssignment?.grade} {selectedAssignment?.section}
-                  </div>
+                {/* Progress + Filter + Quick Action Bar */}
+                <div className="pt-3 border-t border-slate-100 space-y-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 flex-1">
+                      <div className="text-xs text-slate-600">
+                        {isNe ? 'प्रगति:' : 'Progress:'}{' '}
+                        <strong className="text-slate-900">{markedCountForIndicator} / {classStudents.length}</strong>{' '}
+                        {isNe ? 'मूल्याङ्कन सम्पन्न' : 'students marked'}
+                      </div>
+                      <div className="flex-1 max-w-[180px] h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 transition-all duration-300"
+                          style={{ width: `${classStudents.length > 0 ? Math.round((markedCountForIndicator / classStudents.length) * 100) : 0}%` }}
+                        />
+                      </div>
+                    </div>
 
-                  <button
-                    onClick={handleSetAllTo3}
-                    disabled={isEditingLocked}
-                    className="h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs flex items-center justify-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50"
-                  >
-                    <CheckCheck className="w-4 h-4 text-slate-600" />
-                    <span>{t.cas.setAllTo3}</span>
-                  </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Search student */}
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder={isNe ? 'नाम वा रोल नं. खोज्नुहोस्...' : 'Search name or roll #...'}
+                          className="h-8 pl-8 pr-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs w-44 focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                        />
+                      </div>
+
+                      {/* Unmarked toggle */}
+                      <button
+                        type="button"
+                        onClick={() => setShowUnmarkedOnly(!showUnmarkedOnly)}
+                        className={`h-8 px-2.5 rounded-lg border text-xs font-medium transition ${
+                          showUnmarkedOnly
+                            ? 'bg-amber-50 border-amber-300 text-amber-800'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {isNe ? 'बाँकी मात्र' : 'Unmarked Only'}
+                      </button>
+
+                      {/* Card vs Table toggle */}
+                      <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('cards')}
+                          title="Card View"
+                          className={`p-1 rounded-md transition ${viewMode === 'cards' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'}`}
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('table')}
+                          title="Fast Table View"
+                          className={`p-1 rounded-md transition ${viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'}`}
+                        >
+                          <TableIcon className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Set All to Level 3 */}
+                      <button
+                        type="button"
+                        onClick={handleSetAllTo3}
+                        disabled={isEditingLocked || classStudents.length === 0}
+                        className="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs flex items-center gap-1.5 shadow-2xs transition active:scale-95 disabled:opacity-50"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5 text-slate-600" />
+                        <span>{t.cas.setAllTo3}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
               </div>
 
+              {/* Quick CAS Legend */}
+              {classStudents.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] px-1 text-slate-600">
+                  <span className="font-semibold text-slate-700">{isNe ? 'तह संकेत:' : 'CAS Levels:'}</span>
+                  <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-medium">1 = {isNe ? 'न्यून' : 'Below Basic'}</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium">2 = {isNe ? 'आधारभूत' : 'Basic'}</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-medium">3 = {isNe ? 'दक्ष' : 'Proficient'}</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">4 = {isNe ? 'विशिष्ट' : 'Advanced'}</span>
+                </div>
+              )}
+
               {/* Student Marking List */}
-              <div className="space-y-2.5">
-                {students.length === 0 ? (
-                  <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
-                    <Users className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-                    <p className="font-semibold text-slate-700">कुनै विद्यार्थी दर्ता गरिएको छैन</p>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      विद्यालय प्रशासनले 'Students' ट्याबबाट नयाँ विद्यार्थी थप गरेपछि यहाँ सूची देखिनेछ।
-                    </p>
-                  </div>
-                ) : (
-                  students.map((student) => {
+              {classStudents.length === 0 ? (
+                <div className="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
+                  <Users className="w-8 h-8 mx-auto text-slate-300 mb-2" />
+                  <p className="font-semibold text-slate-700">
+                    {isNe ? 'यस कक्षामा कुनै विद्यार्थी दर्ता गरिएको छैन' : `No students enrolled in Grade ${selectedAssignment?.grade} ${selectedAssignment?.section}`}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    {isNe
+                      ? "विद्यालय प्रशासन (Principal) ले 'Students' ट्याबबाट विद्यार्थी थपेपछि यहाँ अङ्क दिन मिल्नेछ।"
+                      : "Ask the School Principal to add or bulk-import students for this class in the 'Students' tab."}
+                  </p>
+                </div>
+              ) : filteredStudents.length === 0 ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+                  {isNe ? 'खोज अनुसार कुनै विद्यार्थी भेटिएन।' : 'No matching students found for your filter.'}
+                </div>
+              ) : viewMode === 'table' ? (
+                /* FAST TABLE VIEW */
+                <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <th className="py-2.5 px-3 font-semibold w-14">Roll</th>
+                        <th className="py-2.5 px-3 font-semibold">{isNe ? 'विद्यार्थीको नाम' : 'Student Name'}</th>
+                        <th className="py-2.5 px-3 font-semibold text-center">{isNe ? 'अङ्क / तह (१–४)' : 'CAS Rating (1–4)'}</th>
+                        <th className="py-2.5 px-3 font-semibold w-32">{isNe ? 'विधि' : 'Method'}</th>
+                        <th className="py-2.5 px-3 font-semibold">{isNe ? 'कैफियत' : 'Remark'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredStudents.map((student) => {
+                        const currentRecord = assessments.find(
+                          (a) => a.studentId === student.id && a.indicatorId === selectedIndicator?.id
+                        );
+                        const activeRating = currentRecord?.rating;
+
+                        return (
+                          <tr key={student.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-700">#{student.rollNo}</td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-slate-900">{student.nameEn}</div>
+                              {student.nameNe && <div className="text-[11px] text-slate-500">{student.nameNe}</div>}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center justify-center gap-1">
+                                {([1, 2, 3, 4] as AssessmentRating[]).map((rating) => {
+                                  const isSelected = activeRating === rating;
+                                  const activeColor =
+                                    rating === 4 ? 'bg-emerald-600 text-white border-emerald-600' :
+                                    rating === 3 ? 'bg-blue-600 text-white border-blue-600' :
+                                    rating === 2 ? 'bg-amber-600 text-white border-amber-600' :
+                                    'bg-rose-600 text-white border-rose-600';
+                                  return (
+                                    <button
+                                      key={rating}
+                                      type="button"
+                                      disabled={isEditingLocked}
+                                      onClick={() => handleRatingClick(student, rating)}
+                                      className={`w-8 h-8 rounded-md border font-bold text-xs transition active:scale-95 ${
+                                        isSelected ? activeColor : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {rating}
+                                    </button>
+                                  );
+                                })}
+                                {activeRating && !isEditingLocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClearRating(student)}
+                                    title="Clear rating"
+                                    className="p-1 text-slate-400 hover:text-rose-600 ml-1"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <select
+                                value={currentRecord?.method || 'written'}
+                                onChange={(e) => handleMethodChange(student.id, e.target.value as AssessmentMethod)}
+                                className="w-full h-8 px-1.5 rounded-md border border-slate-200 bg-white text-[11px] text-slate-800"
+                              >
+                                <option value="written">Written</option>
+                                <option value="observation">Observation</option>
+                                <option value="oral">Oral</option>
+                                <option value="project">Project</option>
+                                <option value="portfolio">Portfolio</option>
+                              </select>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                key={`${student.id}-${selectedIndicator?.id}`}
+                                type="text"
+                                placeholder="Note..."
+                                defaultValue={currentRecord?.note || ''}
+                                onBlur={(e) => handleRemarkChange(student.id, e.target.value)}
+                                className="w-full h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-900"
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                /* TACTILE CARD VIEW */
+                <div className="space-y-2.5">
+                  {filteredStudents.map((student) => {
                     const currentRecord = assessments.find(
                       (a) => a.studentId === student.id && a.indicatorId === selectedIndicator?.id
                     );
@@ -449,7 +847,9 @@ export const TeacherView: React.FC = () => {
                     return (
                       <div
                         key={student.id}
-                        className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs transition hover:border-slate-300"
+                        className={`bg-white rounded-xl border p-3.5 shadow-xs transition ${
+                          activeRating ? 'border-slate-300' : 'border-slate-200/80 hover:border-slate-300'
+                        }`}
                       >
                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-2.5">
                           <div className="flex items-center gap-2.5">
@@ -466,11 +866,24 @@ export const TeacherView: React.FC = () => {
                             </div>
                           </div>
 
-                          {hasRemedial && (
-                            <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200">
-                              Remedial Reassessed: Level {currentRecord.remedialRating}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {hasRemedial && (
+                              <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200">
+                                Remedial Reassessed: Level {currentRecord.remedialRating}
+                              </span>
+                            )}
+                            {activeRating && !isEditingLocked && (
+                              <button
+                                type="button"
+                                onClick={() => handleClearRating(student)}
+                                className="text-[11px] text-slate-400 hover:text-rose-600 flex items-center gap-0.5 px-1.5 py-0.5 rounded hover:bg-rose-50 transition"
+                                title="Clear mark"
+                              >
+                                <X className="w-3 h-3" />
+                                <span>{isNe ? 'हटाउनुहोस्' : 'Clear'}</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* 1 - 2 - 3 - 4 Touch Rating Buttons */}
@@ -479,7 +892,6 @@ export const TeacherView: React.FC = () => {
                             const meta = CAS_RATINGS[rating];
                             const isSelected = activeRating === rating;
                             
-                            // Minimalist tactile styles for active rating
                             const activeColorClass = 
                               rating === 4 ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' :
                               rating === 3 ? 'bg-blue-600 text-white border-blue-600 shadow-xs' :
@@ -491,7 +903,7 @@ export const TeacherView: React.FC = () => {
                                 key={rating}
                                 type="button"
                                 disabled={isEditingLocked}
-                                onClick={() => handleRatingClick(student.id, rating)}
+                                onClick={() => handleRatingClick(student, rating)}
                                 className={`h-11 py-1 rounded-lg border text-center transition flex flex-col items-center justify-center select-none active:scale-[0.98] ${
                                   isSelected
                                     ? activeColorClass
@@ -511,8 +923,9 @@ export const TeacherView: React.FC = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                           <div className="sm:col-span-2">
                             <input
+                              key={`${student.id}-${selectedIndicator?.id}`}
                               type="text"
-                              placeholder="Teacher remark / evidence note (optional)..."
+                              placeholder={isNe ? 'शिक्षकको टिप्पणी / अवलोकन नोट (ऐच्छिक)...' : 'Teacher remark / evidence note (optional)...'}
                               defaultValue={currentRecord?.note || ''}
                               onBlur={(e) => handleRemarkChange(student.id, e.target.value)}
                               className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
@@ -535,9 +948,9 @@ export const TeacherView: React.FC = () => {
 
                       </div>
                     );
-                  })
-                )}
-              </div>
+                  })}
+                </div>
+              )}
 
             </div>
           )}

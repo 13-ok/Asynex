@@ -2113,9 +2113,177 @@ class AsynexStore {
   }
 
   public getPublishedSyllabus(grade: number, subject: string): SyllabusVersion | undefined {
-    return this.getSyllabusVersions().find(
+    const existing = this.getSyllabusVersions().find(
       (v) => v.grade === grade && v.subject.toLowerCase() === subject.toLowerCase() && v.status === 'published'
     );
+    if (existing) return existing;
+
+    // Auto-generate standardized CDC Primary CAS syllabus for any Grade 1–5 & Subject
+    // so teachers can immediately enter marks even before custom Syllabus Studio edits.
+    if (!grade || !subject) return undefined;
+    const slug = subject.toLowerCase().replace(/[^a-z0-9]/g, '-');
+    const sylId = `syl-auto-g${grade}-${slug}`;
+    const generated: SyllabusVersion = {
+      id: sylId,
+      grade,
+      subject,
+      academicYearBs: 2081,
+      version: '1.0',
+      status: 'published',
+      verified: true,
+      publishedAt: '2081-01-01',
+      chapters: [
+        {
+          id: `${sylId}-ch-1`,
+          syllabusVersionId: sylId,
+          grade,
+          subject,
+          nameEn: 'First Terminal Unit (Classwork & Core Skills)',
+          nameNe: 'प्रथम त्रैमासिक एकाइ (कक्षाकार्य तथा मूल सिकाइ)',
+          order: 1,
+          term: 1,
+          source: `CDC Primary Grade ${grade} Framework`,
+          indicators: [
+            {
+              id: `${sylId}-ind-1-1`,
+              chapterId: `${sylId}-ch-1`,
+              nameEn: 'Understanding Core Concepts & Exercises',
+              nameNe: 'आधारभूत अवधारणा बुझाइ तथा अभ्यास कार्य',
+              order: 1,
+              ratingScale: '1-4: Below Basic, Basic, Proficient, Advanced',
+              maxScore: 4,
+              weight: 1,
+              assessmentMethodSuggestions: ['written', 'observation'],
+              verified: true,
+            },
+            {
+              id: `${sylId}-ind-1-2`,
+              chapterId: `${sylId}-ch-1`,
+              nameEn: 'Class Participation, Oral & Homework',
+              nameNe: 'कक्षा सहभागिता, मौखिक र गृहकार्य',
+              order: 2,
+              ratingScale: '1-4: Below Basic, Basic, Proficient, Advanced',
+              maxScore: 4,
+              weight: 1,
+              assessmentMethodSuggestions: ['oral', 'observation'],
+              verified: true,
+            },
+          ],
+        },
+        {
+          id: `${sylId}-ch-2`,
+          syllabusVersionId: sylId,
+          grade,
+          subject,
+          nameEn: 'Second Terminal Unit (Application & Project)',
+          nameNe: 'दोस्रो त्रैमासिक एकाइ (प्रयोग र परियोजना कार्य)',
+          order: 2,
+          term: 2,
+          source: `CDC Primary Grade ${grade} Framework`,
+          indicators: [
+            {
+              id: `${sylId}-ind-2-1`,
+              chapterId: `${sylId}-ch-2`,
+              nameEn: 'Practical Application & Problem Solving',
+              nameNe: 'व्यावहारिक प्रयोग तथा समस्या समाधान',
+              order: 1,
+              ratingScale: '1-4: Below Basic, Basic, Proficient, Advanced',
+              maxScore: 4,
+              weight: 1,
+              assessmentMethodSuggestions: ['project', 'written'],
+              verified: true,
+            },
+            {
+              id: `${sylId}-ind-2-2`,
+              chapterId: `${sylId}-ch-2`,
+              nameEn: 'Portfolio, Neatness & Attendance',
+              nameNe: 'कार्यसञ्चयिका (Portfolio), सफाइ र नियमितता',
+              order: 2,
+              ratingScale: '1-4: Below Basic, Basic, Proficient, Advanced',
+              maxScore: 4,
+              weight: 1,
+              assessmentMethodSuggestions: ['portfolio', 'observation'],
+              verified: true,
+            },
+          ],
+        },
+        {
+          id: `${sylId}-ch-3`,
+          syllabusVersionId: sylId,
+          grade,
+          subject,
+          nameEn: 'Third Terminal Unit (Annual Competency Review)',
+          nameNe: 'तेस्रो त्रैमासिक / वार्षिक सक्षमता मूल्याङ्कन',
+          order: 3,
+          term: 3,
+          source: `CDC Primary Grade ${grade} Framework`,
+          indicators: [
+            {
+              id: `${sylId}-ind-3-1`,
+              chapterId: `${sylId}-ch-3`,
+              nameEn: 'Annual Learning Competency Mastery',
+              nameNe: 'वार्षिक सिकाइ उपलब्धि तथा दक्षता',
+              order: 1,
+              ratingScale: '1-4: Below Basic, Basic, Proficient, Advanced',
+              maxScore: 4,
+              weight: 1,
+              assessmentMethodSuggestions: ['written', 'oral', 'project'],
+              verified: true,
+            },
+          ],
+        },
+      ],
+    };
+
+    // Persist generated syllabus so any added indicators or report card lookups stay consistent
+    this.saveSyllabusVersion(generated);
+    return generated;
+  }
+
+  public addQuickIndicator(
+    grade: number,
+    subject: string,
+    chapterId: string,
+    nameEn: string,
+    nameNe?: string
+  ): SyllabusIndicator | null {
+    const syl = this.getPublishedSyllabus(grade, subject);
+    if (!syl) return null;
+    const updatedChapters = syl.chapters.map((ch) => {
+      if (ch.id === chapterId) {
+        const newInd: SyllabusIndicator = {
+          id: `ind-custom-${Date.now()}`,
+          chapterId,
+          nameEn: nameEn.trim(),
+          nameNe: (nameNe || nameEn).trim(),
+          order: ch.indicators.length + 1,
+          ratingScale: '1-4: Below Basic, Basic, Proficient, Advanced',
+          maxScore: 4,
+          weight: 1,
+          assessmentMethodSuggestions: ['written', 'observation'],
+          verified: true,
+        };
+        return { ...ch, indicators: [...ch.indicators, newInd] };
+      }
+      return ch;
+    });
+    const updatedSyl: SyllabusVersion = { ...syl, chapters: updatedChapters };
+    this.saveSyllabusVersion(updatedSyl);
+    const ch = updatedChapters.find((c) => c.id === chapterId);
+    return ch?.indicators[ch.indicators.length - 1] || null;
+  }
+
+  public deleteAssessment(studentId: string, indicatorId: string) {
+    const schoolId = this.getEffectiveSchoolId();
+    const all = loadFromStorage<AssessmentRecord[]>(STORAGE_KEYS.ASSESSMENTS, []);
+    const target = all.find(
+      (a) => a.schoolId === schoolId && a.studentId === studentId && a.indicatorId === indicatorId
+    );
+    if (!target) return;
+    const filtered = all.filter((a) => a.id !== target.id);
+    saveToStorage(STORAGE_KEYS.ASSESSMENTS, filtered);
+    deleteSchoolSubdocFromFirestore(schoolId, 'assessments', target.id);
+    this.notify();
   }
 
   public saveSyllabusVersion(version: SyllabusVersion) {
