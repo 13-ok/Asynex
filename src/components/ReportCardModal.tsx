@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { store } from '../services/store';
 import { Student, AssessmentRecord, GradeBand } from '../types';
 import { calculateStudentCas, CAS_RATINGS } from '../utils/casCalculator';
-import { toNepaliNumber } from '../utils/nepaliCalendar';
+import { toNepaliNumber, getCurrentBsDate } from '../utils/nepaliCalendar';
 import { 
   Printer, 
   Download, 
@@ -48,24 +48,74 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
   }, []);
 
   const schoolId = student.schoolId;
+  const school = store.getSchoolById(schoolId) || currentSchool;
   const gradeBands = store.getGradeBands(schoolId);
   const allStudentAssessments = store.getAssessmentsForStudent(student.id);
 
-  // Filter assessments based on selected Term
-  const filteredAssessments = selectedTerm === 'annual'
-    ? allStudentAssessments
-    : allStudentAssessments.filter((a) => a.term === selectedTerm);
+  // Determine available subjects for this student (assessed subjects + class assignments + school subjects)
+  const schoolAssignments = store.getTeacherAssignments(schoolId);
+  const classAssignments = schoolAssignments.filter(
+    (a) =>
+      a.grade === student.grade &&
+      (!a.section ||
+        a.section.toLowerCase() === 'all' ||
+        a.section.trim().toLowerCase() === student.section?.trim().toLowerCase())
+  );
+  const assessedSubjects = Array.from(new Set(allStudentAssessments.map((a) => a.subject).filter(Boolean)));
+  const assignedSubjects = Array.from(new Set(classAssignments.map((a) => a.subject).filter(Boolean)));
+  const allSubjectsList = Array.from(new Set([...assessedSubjects, ...assignedSubjects, ...store.getSubjects()]));
+
+  const [selectedSubject, setSelectedSubject] = useState<string>(
+    assessedSubjects.length > 1 ? 'ALL' : (assessedSubjects[0] || assignedSubjects[0] || 'Mathematics')
+  );
+
+  // Filter assessments based on selected Term & Subject
+  const filteredAssessments = allStudentAssessments.filter((a) => {
+    const termOk = selectedTerm === 'annual' || a.term === selectedTerm;
+    const subjectOk = selectedSubject === 'ALL' || a.subject.toLowerCase() === selectedSubject.toLowerCase();
+    return termOk && subjectOk;
+  });
 
   const casSummary = calculateStudentCas(filteredAssessments, gradeBands);
 
-  // Published Syllabus for this Grade & Subject
-  const syllabus = store.getPublishedSyllabus(student.grade, 'Mathematics');
-  const allChapters = syllabus?.chapters || [];
+  // Published Syllabus chapters for selected Subject(s)
+  const subjectsToRender = selectedSubject === 'ALL'
+    ? (assessedSubjects.length > 0 ? assessedSubjects : [assignedSubjects[0] || 'Mathematics'])
+    : [selectedSubject];
+
+  const allChapters = subjectsToRender.flatMap((subj) => {
+    const syl = store.getPublishedSyllabus(student.grade, subj);
+    return syl?.chapters || [];
+  });
 
   // Filter chapters for this term
   const displayChapters = selectedTerm === 'annual'
     ? allChapters
     : allChapters.filter((c) => c.term === selectedTerm);
+
+  // Resolve ACTUAL Principal, Class Teacher, and Subject Teacher names dynamically
+  const principalUser = store.getPrincipalForSchool(schoolId);
+  const actualPrincipalName = school?.principalName?.trim() || principalUser?.name?.trim() || '........................';
+
+  const matchingSubjectAssignment = selectedSubject !== 'ALL'
+    ? classAssignments.find((a) => a.subject.toLowerCase() === selectedSubject.toLowerCase())
+    : classAssignments[0];
+
+  const enteredByName = filteredAssessments.find((a) => a.enteredBy && a.enteredBy !== 'Teacher')?.enteredBy;
+  const schoolTeachers = store.getTeachers(schoolId);
+
+  const actualClassTeacherName =
+    classAssignments[0]?.teacherName?.trim() ||
+    schoolTeachers[0]?.name?.trim() ||
+    enteredByName ||
+    '........................';
+
+  const actualSubjectTeacherName =
+    matchingSubjectAssignment?.teacherName?.trim() ||
+    enteredByName ||
+    actualClassTeacherName;
+
+  const todayBs = getCurrentBsDate();
 
   const termNames: Record<1 | 2 | 3 | 'annual', { en: string; ne: string }> = {
     1: { en: 'FIRST TERMINAL CONTINUOUS EVALUATION', ne: 'पहिलो त्रैमासिक निरन्तर मूल्याङ्कन' },
@@ -111,14 +161,26 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                 </span>
               </div>
               <div className="text-[11px] text-slate-400">
-                {student.nameEn} (Roll #{student.rollNo}) • {currentSchool?.name}
+                {student.nameEn} (Roll #{student.rollNo}) • {school?.name}
               </div>
             </div>
           </div>
 
-          {/* Term Selector ("Term they set") */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-400 font-semibold hidden sm:inline">Set Term:</span>
+          {/* Subject & Term Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedSubject}
+              onChange={(e) => setSelectedSubject(e.target.value)}
+              className="h-9 px-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-semibold text-white focus:outline-none"
+              title="Select Subject"
+            >
+              <option value="ALL">All Assessed Subjects</option>
+              {allSubjectsList.map((subj) => (
+                <option key={subj} value={subj}>{subj}</option>
+              ))}
+            </select>
+
+            <span className="text-xs text-slate-400 font-semibold hidden sm:inline">Term:</span>
             <div className="flex bg-slate-800 p-1 rounded-xl border border-slate-700">
               <button
                 onClick={() => setSelectedTerm(1)}
@@ -168,11 +230,11 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file && currentSchool) {
+                  if (file && school) {
                     const reader = new FileReader();
                     reader.onload = (ev) => {
                       if (ev.target?.result) {
-                        store.updateSchoolLogo(currentSchool.id, ev.target.result as string);
+                        store.updateSchoolLogo(school.id, ev.target.result as string);
                       }
                     };
                     reader.readAsDataURL(file);
@@ -229,8 +291,8 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                   <div className="flex-shrink-0 text-center">
                     <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white border-2 border-amber-500/80 p-1.5 shadow-sm flex flex-col items-center justify-center overflow-hidden">
                       <img
-                        src={currentSchool?.logoUrl || DEFAULT_SCHOOL_LOGO}
-                        alt={currentSchool?.name || 'Official School Crest'}
+                        src={school?.logoUrl || DEFAULT_SCHOOL_LOGO}
+                        alt={school?.name || 'Official School Crest'}
                         className="w-full h-full object-contain"
                       />
                     </div>
@@ -248,21 +310,29 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                       पाठ्यक्रम विकास केन्द्र (CDC) • प्राथमिक तह निरन्तर विद्यार्थी मूल्याङ्कन (CAS)
                     </div>
 
-                    {/* SCHOOL NAME IN NEPALI & ENGLISH (DYNAMIC BILINGUAL FROM ASYNEX ADMIN) */}
+                    {/* SCHOOL NAME IN NEPALI & ENGLISH (DYNAMIC BILINGUAL FROM SCHOOL RECORD) */}
                     <div className="pt-1">
                       <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-slate-950 font-nepali leading-tight">
-                        {currentSchool?.nameNe || currentSchool?.name || 'श्री सरस्वती आधारभूत विद्यालय'}
+                        {school?.nameNe || school?.name || ''}
                       </h1>
                       <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-asynex-900 uppercase font-sans">
-                        {currentSchool?.nameEn || currentSchool?.name || 'SHREE SARASWATI BASIC SCHOOL'}
+                        {school?.nameEn || school?.name || ''}
                       </h2>
                     </div>
 
                     <p className="text-xs text-slate-600 font-medium">
-                      {currentSchool?.addressNe || currentSchool?.address || 'Tokha-03'}, {currentSchool?.municipalityNe || currentSchool?.municipality || 'Tokha Municipality'}, {currentSchool?.districtNe || currentSchool?.district || 'Kathmandu'}, {currentSchool?.provinceNe || currentSchool?.province || 'बागमती प्रदेश'}
+                      {[
+                        school?.addressNe || school?.address,
+                        school?.municipalityNe || school?.municipality,
+                        school?.districtNe || school?.district,
+                        school?.provinceNe || school?.province,
+                      ].filter(Boolean).join(', ')}
                     </p>
                     <div className="text-[10px] text-slate-500 font-mono">
-                      School Code: {currentSchool?.schoolCode || '270450012'} • Estd: {currentSchool?.estdYear || '2045'} BS • Contact: {currentSchool?.contact || '+977-01-4987654'} • Email: {currentSchool?.email || 'info@saraswati.edu.np'}
+                      {school?.schoolCode ? `School Code: ${school.schoolCode} • ` : ''}
+                      {school?.estdYear ? `Estd: ${school.estdYear} BS • ` : ''}
+                      Contact: {school?.contact || 'N/A'}
+                      {school?.email ? ` • Email: ${school.email}` : ''}
                     </div>
                   </div>
 
@@ -306,7 +376,7 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                   <span className="font-black text-slate-950 text-sm">
                     Roll #{student.rollNo} • Grade {student.grade} '{student.section}'
                   </span>
-                  <div className="text-[10px] text-slate-500">EMIS Reg: 2704-G4-{String(student.rollNo).padStart(3, '0')}</div>
+                  <div className="text-[10px] text-slate-500">EMIS Reg: {school?.schoolCode || '2704'}-G{student.grade}-{String(student.rollNo).padStart(3, '0')}</div>
                 </div>
 
                 <div>
@@ -329,7 +399,11 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                 <div className="flex items-center justify-between text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-300 pb-1">
                   <span className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-asynex-900"></span>
-                    <span>विषय: गणित (Subject: Mathematics) • सिकाइ उपलब्धि तथा सक्षमता मूल्याङ्कन फाराम</span>
+                    <span>
+                      {selectedSubject === 'ALL'
+                        ? 'सबै विषयहरू (All Subjects) • सिकाइ उपलब्धि तथा सक्षमता मूल्याङ्कन फाराम'
+                        : `विषय: ${selectedSubject} • सिकाइ उपलब्धि तथा सक्षमता मूल्याङ्कन फाराम`}
+                    </span>
                   </span>
                   <span className="text-[10px] text-slate-500 font-normal">
                     Rating Scale: 1 (Below Basic) to 4 (Advanced)
@@ -371,6 +445,11 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                                     rowSpan={ch.indicators.length}
                                     className="p-2 bg-slate-50 border-r border-slate-300 align-top font-bold text-slate-950"
                                   >
+                                    {selectedSubject === 'ALL' && (
+                                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">
+                                        {ch.subject}
+                                      </div>
+                                    )}
                                     <div>{ch.nameEn}</div>
                                     <div className="text-[10px] text-slate-600 font-nepali font-semibold mt-0.5">
                                       {ch.nameNe}
@@ -547,12 +626,12 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
               {/* 7. FORMAL SIGNATURES & OFFICIAL SCHOOL SEAL */}
               <div className="certificate-signatures print-avoid-break relative z-10 pt-6 print:pt-4 grid grid-cols-4 gap-4 text-center text-xs text-slate-800">
                 <div className="border-t-2 border-slate-400 pt-2">
-                  <div className="font-bold text-slate-950">राम बहादुर श्रेष्ठ</div>
+                  <div className="font-bold text-slate-950">{actualSubjectTeacherName}</div>
                   <div className="text-[10px] text-slate-500 font-sans">विषय शिक्षक (Subject Teacher)</div>
                 </div>
 
                 <div className="border-t-2 border-slate-400 pt-2">
-                  <div className="font-bold text-slate-950">सीता शर्मा</div>
+                  <div className="font-bold text-slate-950">{actualClassTeacherName}</div>
                   <div className="text-[10px] text-slate-500 font-sans">कक्षा शिक्षक (Class Teacher)</div>
                 </div>
 
@@ -564,9 +643,9 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                 </div>
 
                 <div className="border-t-2 border-slate-400 pt-2">
-                  <div className="font-bold text-slate-950">गणेश प्रसाद दाहाल</div>
+                  <div className="font-bold text-slate-950">{actualPrincipalName}</div>
                   <div className="text-[10px] text-slate-500 font-sans">प्रधानाध्यापक (Head Teacher)</div>
-                  <div className="text-[9px] text-slate-400 mt-0.5">मिति: {toNepaliNumber('2081-03-15')} वि.सं.</div>
+                  <div className="text-[9px] text-slate-400 mt-0.5">मिति: {todayBs.formattedNe}</div>
                 </div>
               </div>
 
