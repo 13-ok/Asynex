@@ -113,6 +113,29 @@ function saveToStorage<T>(key: string, value: T): void {
   }
 }
 
+// Ephemeral tab/window session storage: clears automatically when browser/tab closes
+function loadSessionFromStorage<T>(key: string, defaultValue: T): T {
+  try {
+    const item = sessionStorage.getItem(key);
+    return item ? JSON.parse(item) : defaultValue;
+  } catch (e) {
+    console.error(`Error loading ${key} from session storage`, e);
+    return defaultValue;
+  }
+}
+
+function saveSessionToStorage<T>(key: string, value: T): void {
+  try {
+    if (value === null || value === undefined) {
+      sessionStorage.removeItem(key);
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch (e) {
+    console.error(`Error saving ${key} to session storage`, e);
+  }
+}
+
 // Helper to sanitize session user so passwords are never stored in browser session storage
 function sanitizeSessionUser(user: UserProfile | null): UserProfile | null {
   if (!user) return null;
@@ -131,15 +154,9 @@ class AsynexStore {
   }
 
   private init() {
-    const PRODUCTION_SECURITY_KEY = 'asynex_production_secure_v3';
-    if (localStorage.getItem(PRODUCTION_SECURITY_KEY) !== 'true') {
-      // Security enforcement: Purge any lingering auto-login test sessions from development
-      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
-      localStorage.removeItem(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION);
-      this.currentUser = null;
-      this.viewAsAdminSchoolId = null;
-      localStorage.setItem(PRODUCTION_SECURITY_KEY, 'true');
-    }
+    // Always purge any legacy persistent auth tokens in localStorage so closing the website requires fresh login
+    localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+    localStorage.removeItem(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION);
 
     const CLEAN_PRODUCTION_KEY = 'asynex_production_clean_v2';
     if (localStorage.getItem(CLEAN_PRODUCTION_KEY) !== 'true') {
@@ -153,7 +170,7 @@ class AsynexStore {
       saveToStorage(STORAGE_KEYS.CHAPTER_COVERAGE, []);
       saveToStorage(STORAGE_KEYS.SUPPORT_LOGS, []);
       saveToStorage(STORAGE_KEYS.USERS, SEED_USERS);
-      saveToStorage(STORAGE_KEYS.CURRENT_USER, null); // user must log in
+      saveSessionToStorage(STORAGE_KEYS.CURRENT_USER, null); // user must log in
       localStorage.setItem(CLEAN_PRODUCTION_KEY, 'true');
     }
 
@@ -168,10 +185,10 @@ class AsynexStore {
       allStoredUsers[adminIdx].name = allStoredUsers[adminIdx].name || 'Asynex Superadmin';
       saveToStorage(STORAGE_KEYS.USERS, allStoredUsers);
     }
-    const currentStoredUser = loadFromStorage<UserProfile | null>(STORAGE_KEYS.CURRENT_USER, null);
+    const currentStoredUser = loadSessionFromStorage<UserProfile | null>(STORAGE_KEYS.CURRENT_USER, null);
     if (currentStoredUser && currentStoredUser.role === 'asynex_admin') {
       currentStoredUser.phone = currentStoredUser.phone || '9821439813 / 9828631698';
-      saveToStorage(STORAGE_KEYS.CURRENT_USER, currentStoredUser);
+      saveSessionToStorage(STORAGE_KEYS.CURRENT_USER, sanitizeSessionUser(currentStoredUser));
     }
 
     // If not seeded, initialize with clean production state (no demo schools/accounts)
@@ -260,10 +277,10 @@ class AsynexStore {
       saveToStorage(STORAGE_KEYS.USERS, migratedUsers);
     }
 
-    // Default current user to null if no saved session — user must log in
-    const savedUser = loadFromStorage<UserProfile | null>(STORAGE_KEYS.CURRENT_USER, null);
+    // Default current user to null if no active tab session — user must log in after closing website
+    const savedUser = loadSessionFromStorage<UserProfile | null>(STORAGE_KEYS.CURRENT_USER, null);
     this.currentUser = savedUser;
-    this.viewAsAdminSchoolId = loadFromStorage<string | null>(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION, null);
+    this.viewAsAdminSchoolId = loadSessionFromStorage<string | null>(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION, null);
   }
 
   public subscribe(listener: () => void): () => void {
@@ -287,13 +304,14 @@ class AsynexStore {
       user = { ...user, role: 'teacher' };
     }
     this.currentUser = user;
-    saveToStorage(STORAGE_KEYS.CURRENT_USER, sanitizeSessionUser(user));
+    saveSessionToStorage(STORAGE_KEYS.CURRENT_USER, sanitizeSessionUser(user));
     this.clearViewAsAdmin();
     this.notify();
   }
 
   public logout() {
     this.currentUser = null;
+    sessionStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
     localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
     this.clearViewAsAdmin();
     logoutFirebaseAuth();
@@ -310,7 +328,7 @@ class AsynexStore {
     saveToStorage(STORAGE_KEYS.USERS, users);
     if (this.currentUser?.id === userId) {
       this.currentUser = { ...this.currentUser, password: newPassword, mustChangePassword: false };
-      saveToStorage(STORAGE_KEYS.CURRENT_USER, this.currentUser);
+      saveSessionToStorage(STORAGE_KEYS.CURRENT_USER, sanitizeSessionUser(this.currentUser));
     }
     this.notify();
   }
@@ -534,7 +552,7 @@ class AsynexStore {
   public startViewAsAdmin(schoolId: string, adminReason: string) {
     if (this.currentUser?.role !== 'asynex_admin' || this.currentUser.email.trim().toLowerCase() !== OFFICIAL_SUPERADMIN_EMAIL) return;
     this.viewAsAdminSchoolId = schoolId;
-    saveToStorage(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION, schoolId);
+    saveSessionToStorage(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION, schoolId);
 
     const school = this.getSchoolById(schoolId);
     this.logSupportAccess(
@@ -548,6 +566,7 @@ class AsynexStore {
 
   public clearViewAsAdmin() {
     this.viewAsAdminSchoolId = null;
+    sessionStorage.removeItem(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION);
     localStorage.removeItem(STORAGE_KEYS.VIEW_AS_ADMIN_SESSION);
     this.notify();
   }
@@ -1470,7 +1489,7 @@ class AsynexStore {
 
       if (this.currentUser && this.currentUser.schoolId === schoolId) {
         this.currentUser = { ...this.currentUser, schoolName: updatedSchool.name };
-        saveToStorage(STORAGE_KEYS.CURRENT_USER, this.currentUser);
+        saveSessionToStorage(STORAGE_KEYS.CURRENT_USER, sanitizeSessionUser(this.currentUser));
       }
     }
 
@@ -1774,7 +1793,7 @@ class AsynexStore {
         defaultPassword: targetDefaultPassword,
         mustChangePassword: true,
       };
-      saveToStorage(STORAGE_KEYS.CURRENT_USER, this.currentUser);
+      saveSessionToStorage(STORAGE_KEYS.CURRENT_USER, sanitizeSessionUser(this.currentUser));
     }
 
     this.logActivity(

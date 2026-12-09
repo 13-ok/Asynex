@@ -1016,7 +1016,6 @@ export const Homepage: React.FC = () => {
             { id: 'principal', label: ht.rolePrincipalTab, icon: GraduationCap },
             { id: 'teacher', label: ht.roleTeacherTab, icon: Users },
             { id: 'parent', label: ht.roleParentTab, icon: Smartphone },
-            { id: 'admin', label: ht.roleAdminTab, icon: ShieldCheck },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeRoleTab === tab.id;

@@ -2,6 +2,8 @@
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { 
   getAuth, 
+  setPersistence,
+  browserSessionPersistence,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut, 
@@ -62,6 +64,9 @@ try {
   if (!getApps().length) {
     app = initializeApp(firebaseConfig);
     auth = getAuth(app);
+    setPersistence(auth, browserSessionPersistence).catch((e) =>
+      console.warn('Could not set Firebase session persistence:', e)
+    );
     db = getFirestore(app);
     storage = getStorage(app);
 
