@@ -1520,6 +1520,25 @@ class AsynexStore {
     this.notify();
   }
 
+  public setActiveTerm(schoolId: string, term: 1 | 2 | 3) {
+    let updatedSchool: School | undefined;
+    const schools = loadFromStorage<School[]>(STORAGE_KEYS.SCHOOLS, []).map((s) => {
+      if (s.id === schoolId) {
+        updatedSchool = { ...s, activeTerm: term };
+        return updatedSchool;
+      }
+      return s;
+    });
+    saveToStorage(STORAGE_KEYS.SCHOOLS, schools);
+    if (updatedSchool) syncSchoolToFirestore(updatedSchool);
+    this.logActivity(
+      schoolId,
+      'ACTIVE_TERM_CHANGED',
+      `Active evaluation terminal set to Term ${term} by principal.`
+    );
+    this.notify();
+  }
+
   // Users Management
   public getUsers(): UserProfile[] {
     return loadFromStorage<UserProfile[]>(STORAGE_KEYS.USERS, []);

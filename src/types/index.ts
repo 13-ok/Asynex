@@ -29,6 +29,7 @@ export interface School {
   notes?: string;
   createdAt: string;
   editingWindowOpen?: boolean;
+  activeTerm?: 1 | 2 | 3;
   logoUrl?: string;
   estdYear?: string;
   schoolCode?: string;

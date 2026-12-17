@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { store } from '../services/store';
 import { SyllabusVersion, SyllabusChapter, SyllabusIndicator } from '../types';
@@ -30,8 +30,22 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
   const { lang, t, currentUser } = useApp();
   const [syllabusList, setSyllabusList] = useState<SyllabusVersion[]>(store.getSyllabusVersions());
   const [gradeFilter, setGradeFilter] = useState<'all' | number>('all');
+  const [termFilter, setTermFilter] = useState<'all' | 1 | 2 | 3>('all');
+  const [targetDropdownOpen, setTargetDropdownOpen] = useState(false);
+  const [targetSearch, setTargetSearch] = useState('');
+  const targetDropdownRef = useRef<HTMLDivElement>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>(syllabusList[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'curriculum' | 'import' | 'duplicate'>('curriculum');
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (targetDropdownRef.current && !targetDropdownRef.current.contains(e.target as Node)) {
+        setTargetDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   // Subjects Registry (Dynamic - Superadmin can add/manage)
   const [subjects, setSubjects] = useState<string[]>(store.getSubjects());
@@ -493,23 +507,30 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
             </div>
 
             <form onSubmit={handleCreateVersion} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Grade (Class)</label>
-                <div className="flex gap-2">
-                  {[1, 2, 3, 4, 5].map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setNewGrade(g)}
-                      className={`flex-1 h-11 rounded-xl text-sm font-bold border transition ${
-                        newGrade === g
-                          ? 'bg-asynex-900 text-white border-asynex-900'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Grade (Class)</label>
+                  <select
+                    value={newGrade}
+                    onChange={(e) => setNewGrade(Number(e.target.value))}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-asynex-900 focus:outline-none"
+                  >
+                    {[1, 2, 3, 4, 5].map((g) => (
+                      <option key={g} value={g}>Grade {g} (कक्षा {g})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Academic Year (BS)</label>
+                  <input
+                    type="text"
+                    value={newAcademicYear}
+                    onChange={(e) => setNewAcademicYear(e.target.value)}
+                    placeholder="e.g. 2081"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-asynex-900 focus:outline-none"
+                    required
+                  />
                 </div>
               </div>
 
@@ -522,12 +543,12 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
                     className="text-[11px] font-bold text-asynex-900 hover:text-blue-700 flex items-center gap-1"
                   >
                     <Plus className="w-3 h-3" />
-                    <span>{showInlineAddSubject ? 'Cancel' : '+ New Subject (नयाँ विषय)'}</span>
+                    <span>{showInlineAddSubject ? 'Cancel' : '+ New Subject'}</span>
                   </button>
                 </div>
 
                 {showInlineAddSubject && (
-                  <div className="p-3 mb-2.5 rounded-xl bg-purple-50 border border-purple-200 flex gap-2 items-center animate-in fade-in">
+                  <div className="p-2.5 mb-2.5 rounded-xl bg-purple-50 border border-purple-200 flex gap-2 items-center">
                     <input
                       type="text"
                       value={inlineNewSubject}
@@ -546,35 +567,15 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                <select
+                  value={newSubject}
+                  onChange={(e) => setNewSubject(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-asynex-900 focus:outline-none"
+                >
                   {subjects.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setNewSubject(s)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold border text-left transition flex items-center justify-between ${
-                        newSubject === s
-                          ? 'bg-asynex-900 text-white border-asynex-900 shadow-sm'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span className="truncate">{s}</span>
-                      {newSubject === s && <Check className="w-3.5 h-3.5 flex-shrink-0 ml-1" />}
-                    </button>
+                    <option key={s} value={s}>{s}</option>
                   ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Academic Year (BS)</label>
-                <input
-                  type="text"
-                  value={newAcademicYear}
-                  onChange={(e) => setNewAcademicYear(e.target.value)}
-                  placeholder="e.g. 2081"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-asynex-900 focus:outline-none"
-                  required
-                />
+                </select>
               </div>
 
               <div className="bg-blue-50 rounded-xl p-3 text-xs text-blue-800">
@@ -601,39 +602,103 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
         </div>
       )}
 
-      {/* Tabs & Version Selector */}
+      {/* Tabs & Curriculum Target Dropdown Menu */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Curriculum Target:</label>
-          <select
-            value={gradeFilter}
-            onChange={(e) => {
-              const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
-              setGradeFilter(val);
-              const filtered = val === 'all' ? syllabusList : syllabusList.filter((v) => v.grade === val);
-              if (filtered[0]) setSelectedVersionId(filtered[0].id);
-            }}
-            className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-            title="Filter by Grade"
-          >
-            <option value="all">All Grades (1–5)</option>
-            {[1, 2, 3, 4, 5].map((g) => (
-              <option key={g} value={g}>Grade {g}</option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Curriculum Target:</span>
+          <div className="relative" ref={targetDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setTargetDropdownOpen(!targetDropdownOpen)}
+              className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-900 flex items-center gap-2.5 shadow-2xs transition min-w-[240px] justify-between"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${selectedVersion?.status === 'published' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span className="truncate">
+                  {selectedVersion
+                    ? `Grade ${selectedVersion.grade} • ${selectedVersion.subject} (v${selectedVersion.version})`
+                    : 'Select Curriculum Target'}
+                </span>
+              </span>
+              <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${targetDropdownOpen ? 'rotate-180' : ''}`} />
+            </button>
 
-          <select
-            value={selectedVersion?.id || ''}
-            onChange={(e) => setSelectedVersionId(e.target.value)}
-            className="h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 min-w-[230px] max-w-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10 shadow-2xs"
-            title="Select Curriculum Target"
-          >
-            {(gradeFilter === 'all' ? syllabusList : syllabusList.filter((v) => v.grade === gradeFilter)).map((ver) => (
-              <option key={ver.id} value={ver.id}>
-                Grade {ver.grade} • {ver.subject} (v{ver.version} • {ver.status === 'published' ? 'Published' : 'Draft'})
-              </option>
-            ))}
-          </select>
+            {targetDropdownOpen && (
+              <div className="absolute left-0 mt-1.5 w-80 bg-white rounded-xl border border-slate-200 shadow-xl z-40 p-2.5 space-y-2">
+                {/* Grade Filter inside dropdown */}
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+                  {(['all', 1, 2, 3, 4, 5] as const).map((g) => (
+                    <button
+                      key={String(g)}
+                      type="button"
+                      onClick={() => setGradeFilter(g)}
+                      className={`flex-1 py-1 rounded-md text-[11px] font-semibold transition ${
+                        gradeFilter === g ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {g === 'all' ? 'All' : `G${g}`}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Search input inside dropdown */}
+                <input
+                  type="text"
+                  value={targetSearch}
+                  onChange={(e) => setTargetSearch(e.target.value)}
+                  placeholder="Search subject..."
+                  className="w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-slate-900"
+                />
+
+                {/* Items List */}
+                <div className="max-h-60 overflow-y-auto space-y-1">
+                  {syllabusList
+                    .filter((ver) => gradeFilter === 'all' || ver.grade === gradeFilter)
+                    .filter((ver) => !targetSearch.trim() || ver.subject.toLowerCase().includes(targetSearch.trim().toLowerCase()) || `grade ${ver.grade}`.includes(targetSearch.trim().toLowerCase()))
+                    .map((ver) => {
+                      const isSel = selectedVersion?.id === ver.id;
+                      return (
+                        <button
+                          key={ver.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedVersionId(ver.id);
+                            setTargetDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                            isSel ? 'bg-slate-900 text-white' : 'hover:bg-slate-100 text-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">
+                              Grade {ver.grade} • {ver.subject}
+                            </div>
+                            <div className={`text-[10px] ${isSel ? 'text-slate-300' : 'text-slate-500'}`}>
+                              {ver.chapters.length} Units • v{ver.version} • {ver.status === 'published' ? 'Published' : 'Draft'}
+                            </div>
+                          </div>
+                          {isSel && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
+                        </button>
+                      );
+                    })}
+                </div>
+
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetDropdownOpen(false);
+                      setShowCreateVersion(true);
+                    }}
+                    className="w-full py-2 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New Curriculum Target</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {!isReadOnly && (
@@ -671,19 +736,37 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
       {/* ── TAB 1: CURRICULUM TREE ── */}
       {activeTab === 'curriculum' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="text-xs text-slate-500 font-medium">
-              {selectedVersion
-                ? `${selectedVersion.chapters.length} Units/Chapters · Grade ${selectedVersion.grade} ${selectedVersion.subject}`
-                : 'No syllabus selected'}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="text-xs text-slate-500 font-medium">
+                {selectedVersion
+                  ? `${selectedVersion.chapters.filter((c) => termFilter === 'all' || c.term === termFilter).length} Units/Chapters · Grade ${selectedVersion.grade} ${selectedVersion.subject}`
+                  : 'No syllabus selected'}
+              </div>
+              {selectedVersion && (
+                <select
+                  value={String(termFilter)}
+                  onChange={(e) => setTermFilter(e.target.value === 'all' ? 'all' : (Number(e.target.value) as 1 | 2 | 3))}
+                  className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none"
+                  title="Filter Units by Terminal"
+                >
+                  <option value="all">All Terminals (1, 2, 3)</option>
+                  <option value="1">Term 1 (प्रथम त्रैमासिक)</option>
+                  <option value="2">Term 2 (दोस्रो त्रैमासिक)</option>
+                  <option value="3">Term 3 (तेस्रो त्रैमासिक)</option>
+                </select>
+              )}
             </div>
             {!isReadOnly && selectedVersion && (
               <button
-                onClick={() => setShowAddChapter(true)}
-                className="h-10 px-4 rounded-xl border border-asynex-900 text-asynex-900 hover:bg-blue-50 font-semibold text-xs flex items-center gap-1.5 transition active:scale-95"
+                onClick={() => {
+                  setNewChapterTerm(termFilter === 'all' ? 1 : termFilter);
+                  setShowAddChapter(true);
+                }}
+                className="h-9 px-3.5 rounded-xl border border-asynex-900 text-asynex-900 hover:bg-blue-50 font-semibold text-xs flex items-center gap-1.5 transition active:scale-95"
               >
                 <Plus className="w-4 h-4" />
-                <span>Add Unit/Chapter</span>
+                <span>Add Unit / Terminal</span>
               </button>
             )}
           </div>
@@ -734,7 +817,9 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
                 <p className="text-xs mt-1">Click "Add Unit/Chapter" to start building this syllabus.</p>
               </div>
             ) : (
-              selectedVersion.chapters.map((chapter) => {
+              selectedVersion.chapters
+                .filter((ch) => termFilter === 'all' || ch.term === termFilter)
+                .map((chapter) => {
                 const isExpanded = expandedChapters[chapter.id];
                 const isEditingCh = editingChapterId === chapter.id;
 

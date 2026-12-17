@@ -665,8 +665,19 @@ export const SchoolAdminView: React.FC = () => {
           </p>
         </div>
 
-        {/* Controls: Edit School Profile + Marking Window Control */}
+        {/* Controls: Active Terminal + Edit School Profile + Marking Window Control */}
         <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={currentSchool?.activeTerm || 1}
+            onChange={(e) => store.setActiveTerm(schoolId, Number(e.target.value) as 1 | 2 | 3)}
+            className="h-9 px-3 rounded-lg text-xs font-medium bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 shadow-2xs focus:outline-none"
+            title="Set Current Active Evaluation Terminal"
+          >
+            <option value={1}>Active: Term 1 (प्रथम त्रैमासिक)</option>
+            <option value={2}>Active: Term 2 (दोस्रो त्रैमासिक)</option>
+            <option value={3}>Active: Term 3 (तेस्रो त्रैमासिक)</option>
+          </select>
+
           <button
             onClick={handleOpenEditSchool}
             className="h-9 px-3.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 shadow-2xs"
@@ -761,7 +772,9 @@ export const SchoolAdminView: React.FC = () => {
               <div className="text-2xl font-bold text-slate-900 mt-1">
                 {assessments.length > 0 ? '78%' : '0%'}
               </div>
-              <div className="text-[11px] text-emerald-700 mt-0.5 font-medium">Term 1 evaluation in progress</div>
+              <div className="text-[11px] text-emerald-700 mt-0.5 font-medium">
+                Term {currentSchool?.activeTerm || 1} evaluation in progress
+              </div>
             </div>
           </div>
 
