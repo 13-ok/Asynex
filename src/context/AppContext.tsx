@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserProfile, School } from '../types';
 import { store } from '../services/store';
 import { translations, Language } from '../utils/i18n';
-import { getCurrentBsDate } from '../utils/nepaliCalendar';
+import { getCurrentBsDate, getCurrentNepalTime, getNepalNowParts } from '../utils/nepaliCalendar';
 
 interface AppContextType {
   currentUser: UserProfile | null;
@@ -19,6 +19,7 @@ interface AppContextType {
   isViewingAsSchoolAdmin: boolean;
   exitViewAsAdmin: () => void;
   formattedToday: string;
+  formattedTime: string;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -48,7 +49,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (store.getCurrentUser()) {
       store.syncFromCloud();
     }
-    return unsubscribe;
+    const clockInterval = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 30000);
+    return () => {
+      unsubscribe();
+      clearInterval(clockInterval);
+    };
   }, []);
 
   const effectiveSchoolId = store.getEffectiveSchoolId();
@@ -73,9 +80,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const bsInfo = getCurrentBsDate();
+  const nptParts = getNepalNowParts();
+  const adDateObj = new Date(Date.UTC(nptParts.year, nptParts.month - 1, nptParts.day));
   const formattedToday = isBsDate
     ? (lang === 'ne' ? bsInfo.formattedNe : bsInfo.formattedEn)
-    : new Date().toLocaleDateString(lang === 'ne' ? 'ne-NP' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    : adDateObj.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
+  const formattedTime = getCurrentNepalTime(lang);
 
   return (
     <AppContext.Provider
@@ -94,6 +104,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isViewingAsSchoolAdmin,
         exitViewAsAdmin,
         formattedToday,
+        formattedTime,
       }}
     >
       {children}

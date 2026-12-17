@@ -36,7 +36,7 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
 
   // Term selection ("Term they set")
   const [selectedTerm, setSelectedTerm] = useState<1 | 2 | 3 | 'annual'>(initialTerm);
-  const [academicYearBs, setAcademicYearBs] = useState<number>(2081);
+  const [academicYearBs, setAcademicYearBs] = useState<number>(() => getCurrentBsDate().year);
 
   // Attach modal isolation class to body while open
   useEffect(() => {

@@ -26,6 +26,7 @@ export const Header: React.FC = () => {
     isViewingAsSchoolAdmin,
     exitViewAsAdmin,
     formattedToday,
+    formattedTime,
     setCurrentView
   } = useApp();
 
@@ -100,7 +101,7 @@ export const Header: React.FC = () => {
           {/* Quick Actions (Date, Language, Role Switcher) */}
           <div className="flex items-center gap-2">
             
-            {/* BS / AD Calendar Date Toggle */}
+            {/* BS / AD Calendar Date & Live Nepal Time Toggle */}
             <button
               onClick={() => setIsBsDate(!isBsDate)}
               className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition-colors"
@@ -108,6 +109,8 @@ export const Header: React.FC = () => {
             >
               <Calendar className="w-3.5 h-3.5 text-slate-500" />
               <span>{formattedToday}</span>
+              <span className="text-slate-300">•</span>
+              <span className="text-slate-600">{formattedTime}</span>
               <span className="text-[10px] font-bold text-slate-400 ml-0.5">
                 {isBsDate ? 'BS' : 'AD'}
               </span>
