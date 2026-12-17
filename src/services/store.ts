@@ -2097,11 +2097,22 @@ class AsynexStore {
 
   // SUBJECT MANAGEMENT (Managed by Asynex Superadmin)
   public getSubjects(): string[] {
-    const stored = loadFromStorage<string[]>(STORAGE_KEYS.SUBJECTS, DEFAULT_SUBJECTS);
-    // Also include subjects from existing syllabus versions to ensure full compatibility
-    const syllabusSubjects = this.getSyllabusVersions().map((s) => s.subject);
-    const combined = Array.from(new Set([...(stored || []), ...DEFAULT_SUBJECTS, ...syllabusSubjects])).filter(Boolean);
-    return combined;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SUBJECTS);
+      if (raw === null) {
+        const syllabusSubjects = this.getSyllabusVersions().map((s) => s.subject);
+        const initial = Array.from(new Set([...DEFAULT_SUBJECTS, ...syllabusSubjects])).filter(Boolean);
+        saveToStorage(STORAGE_KEYS.SUBJECTS, initial);
+        return initial;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(new Set(parsed.map((s) => String(s).trim()).filter(Boolean)));
+      }
+    } catch (e) {
+      console.error('Error loading subjects:', e);
+    }
+    return [...DEFAULT_SUBJECTS];
   }
 
   public addSubject(name: string): boolean {
@@ -2117,11 +2128,37 @@ class AsynexStore {
     return true;
   }
 
-  public deleteSubject(name: string): boolean {
+  public deleteSubject(name: string, removeSyllabi = true): boolean {
+    const targetLower = name.trim().toLowerCase();
+    if (!targetLower) return false;
+
     const current = this.getSubjects();
-    const updated = current.filter((s) => s.toLowerCase() !== name.toLowerCase());
-    if (updated.length === current.length) return false;
-    saveToStorage(STORAGE_KEYS.SUBJECTS, updated);
+    const updated = current.filter((s) => s.toLowerCase() !== targetLower);
+    const changedSubjects = updated.length !== current.length;
+
+    let changedSyllabi = false;
+    if (removeSyllabi) {
+      const allVersions = this.getSyllabusVersions();
+      const filteredVersions = allVersions.filter((v) => v.subject.toLowerCase() !== targetLower);
+      if (filteredVersions.length !== allVersions.length) {
+        saveToStorage(STORAGE_KEYS.SYLLABUS_VERSIONS, filteredVersions);
+        changedSyllabi = true;
+      }
+    }
+
+    if (!changedSubjects && !changedSyllabi) return false;
+    if (changedSubjects) {
+      saveToStorage(STORAGE_KEYS.SUBJECTS, updated);
+    }
+    this.notify();
+    return true;
+  }
+
+  public deleteSyllabusVersion(versionId: string): boolean {
+    const allVersions = this.getSyllabusVersions();
+    const filtered = allVersions.filter((v) => v.id !== versionId);
+    if (filtered.length === allVersions.length) return false;
+    saveToStorage(STORAGE_KEYS.SYLLABUS_VERSIONS, filtered);
     this.notify();
     return true;
   }
@@ -2314,6 +2351,13 @@ class AsynexStore {
       all.push(version);
     }
     saveToStorage(STORAGE_KEYS.SYLLABUS_VERSIONS, all);
+    const subj = version.subject?.trim();
+    if (subj) {
+      const currentSubjects = this.getSubjects();
+      if (!currentSubjects.some((s) => s.toLowerCase() === subj.toLowerCase())) {
+        saveToStorage(STORAGE_KEYS.SUBJECTS, [...currentSubjects, subj]);
+      }
+    }
     this.notify();
   }
 

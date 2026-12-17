@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { store } from '../services/store';
 import { SyllabusVersion, SyllabusChapter, SyllabusIndicator } from '../types';
+import { getCurrentBsDate } from '../utils/nepaliCalendar';
 import {
   BookOpen,
   Plus,
@@ -64,7 +65,7 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
   const [showCreateVersion, setShowCreateVersion] = useState(false);
   const [newGrade, setNewGrade] = useState<number>(1);
   const [newSubject, setNewSubject] = useState(subjects[0] || 'Mathematics');
-  const [newAcademicYear, setNewAcademicYear] = useState('2081');
+  const [newAcademicYear, setNewAcademicYear] = useState(() => String(getCurrentBsDate().year));
 
   // ── Add Chapter ──
   const [showAddChapter, setShowAddChapter] = useState(false);
@@ -124,12 +125,38 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
   };
 
   const handleDeleteSubject = (subjectName: string) => {
-    if (!confirm(`Are you sure you want to delete the subject "${subjectName}"?`)) return;
-    store.deleteSubject(subjectName);
-    const updated = store.getSubjects();
-    setSubjects(updated);
-    if (newSubject === subjectName) {
-      setNewSubject(updated[0] || 'Mathematics');
+    const usageCount = syllabusList.filter(
+      (s) => s.subject.toLowerCase() === subjectName.toLowerCase()
+    ).length;
+    const message =
+      usageCount > 0
+        ? `Delete subject "${subjectName}"? This will also remove its ${usageCount} syllabus version(s) from Syllabus Studio.`
+        : `Are you sure you want to delete the subject "${subjectName}"?`;
+    if (!confirm(message)) return;
+
+    store.deleteSubject(subjectName, true);
+    const updatedSubjects = store.getSubjects();
+    const updatedVersions = store.getSyllabusVersions();
+    setSubjects(updatedSubjects);
+    setSyllabusList(updatedVersions);
+
+    if (newSubject.toLowerCase() === subjectName.toLowerCase()) {
+      setNewSubject(updatedSubjects[0] || '');
+    }
+    if (selectedVersion?.subject.toLowerCase() === subjectName.toLowerCase()) {
+      setSelectedVersionId(updatedVersions[0]?.id || '');
+    }
+  };
+
+  const handleDeleteVersion = (ver: SyllabusVersion) => {
+    if (!confirm(`Delete curriculum target "Grade ${ver.grade} • ${ver.subject} (v${ver.version})"?`)) {
+      return;
+    }
+    store.deleteSyllabusVersion(ver.id);
+    const updatedVersions = store.getSyllabusVersions();
+    setSyllabusList(updatedVersions);
+    if (selectedVersion?.id === ver.id) {
+      setSelectedVersionId(updatedVersions[0]?.id || '');
     }
   };
 
@@ -144,6 +171,10 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
   // ── Create New Version ──
   const handleCreateVersion = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newSubject.trim()) {
+      alert('Please select or add a subject first.');
+      return;
+    }
     const id = `syl-g${newGrade}-${newSubject.toLowerCase().replace(/\s+/g, '-')}-${newAcademicYear}`;
     if (syllabusList.find((v) => v.id === id)) {
       alert(`A syllabus for Grade ${newGrade} ${newSubject} (${newAcademicYear} BS) already exists.`);
@@ -442,14 +473,14 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
         <div className="flex flex-wrap items-center gap-2">
           {!isReadOnly && (
             <>
-              {/* Manage and Add Subjects */}
+              {/* Manage, Add & Delete Subjects */}
               <button
                 onClick={() => setShowSubjectManager(true)}
                 className="h-11 px-4 rounded-xl border border-purple-300 bg-purple-50 text-purple-900 hover:bg-purple-100 font-semibold text-xs flex items-center gap-1.5 transition active:scale-95 shadow-2xs"
-                title="Add custom subjects and view curriculum coverage"
+                title="Add or delete subjects in Syllabus Studio"
               >
                 <BookOpen className="w-4 h-4 text-purple-600" />
-                <span>+ नयाँ विषय थप्नुहोस् (Manage Subjects)</span>
+                <span>Add / Delete Subjects ({subjects.length})</span>
               </button>
 
               {/* Create new syllabus version */}
@@ -567,15 +598,33 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
                   </div>
                 )}
 
-                <select
-                  value={newSubject}
-                  onChange={(e) => setNewSubject(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-asynex-900 focus:outline-none"
-                >
-                  {subjects.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
+                <div className="flex gap-2">
+                  <select
+                    value={newSubject}
+                    onChange={(e) => setNewSubject(e.target.value)}
+                    className="flex-1 h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-asynex-900 focus:outline-none"
+                    disabled={subjects.length === 0}
+                  >
+                    {subjects.length === 0 ? (
+                      <option value="">No subjects available — add one above</option>
+                    ) : (
+                      subjects.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))
+                    )}
+                  </select>
+                  {newSubject && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSubject(newSubject)}
+                      className="h-10 px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center gap-1 transition"
+                      title={`Delete subject "${newSubject}"`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="bg-blue-50 rounded-xl p-3 text-xs text-blue-800">
@@ -658,43 +707,77 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
                     .map((ver) => {
                       const isSel = selectedVersion?.id === ver.id;
                       return (
-                        <button
+                        <div
                           key={ver.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedVersionId(ver.id);
-                            setTargetDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                          className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
                             isSel ? 'bg-slate-900 text-white' : 'hover:bg-slate-100 text-slate-800'
                           }`}
                         >
-                          <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedVersionId(ver.id);
+                              setTargetDropdownOpen(false);
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                          >
                             <div className="font-semibold truncate">
                               Grade {ver.grade} • {ver.subject}
                             </div>
                             <div className={`text-[10px] ${isSel ? 'text-slate-300' : 'text-slate-500'}`}>
                               {ver.chapters.length} Units • v{ver.version} • {ver.status === 'published' ? 'Published' : 'Draft'}
                             </div>
+                          </button>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            {isSel && <Check className="w-3.5 h-3.5" />}
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteVersion(ver);
+                                }}
+                                className={`p-1 rounded-md transition ${
+                                  isSel
+                                    ? 'text-slate-300 hover:text-red-300 hover:bg-slate-800'
+                                    : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+                                }`}
+                                title={`Delete Grade ${ver.grade} • ${ver.subject}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
-                          {isSel && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
-                        </button>
+                        </div>
                       );
                     })}
                 </div>
 
                 {!isReadOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTargetDropdownOpen(false);
-                      setShowCreateVersion(true);
-                    }}
-                    className="w-full py-2 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>New Curriculum Target</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetDropdownOpen(false);
+                        setShowCreateVersion(true);
+                      }}
+                      className="py-2 px-2 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 text-[11px] font-semibold text-slate-700 flex items-center justify-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Target</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetDropdownOpen(false);
+                        setShowSubjectManager(true);
+                      }}
+                      className="py-2 px-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 text-[11px] font-semibold text-purple-800 flex items-center justify-center gap-1"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Manage Subjects</span>
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -1312,16 +1395,14 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
                       </div>
 
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        {usageCount === 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSubject(subj)}
-                            className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
-                            title="Delete custom subject"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSubject(subj)}
+                          className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                          title={usageCount > 0 ? `Delete "${subj}" and its ${usageCount} syllabus version(s)` : `Delete "${subj}"`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                         <span className="w-2 h-2 rounded-full bg-emerald-500" />
                       </div>
                     </div>
