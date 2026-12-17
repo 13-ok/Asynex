@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { store } from '../services/store';
+import { store, OFFICIAL_SUPERADMIN_EMAIL } from '../services/store';
 import { ASYNEX_LOGO } from '../assets/logo';
 import { 
   Eye, 
@@ -89,11 +89,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         if (fbErr?.code === 'auth/invalid-credential' || fbErr?.code === 'auth/wrong-password') {
           firebaseErrorMsg = lang === 'ne' 
             ? 'Firebase प्रमाणीकरण: पासवर्ड मिलेन (Wrong Password in Firebase)।' 
-            : 'Firebase Auth: Invalid password for this email.';
+            : 'Firebase Auth: Invalid email or password.';
         } else if (fbErr?.code === 'auth/user-not-found') {
           firebaseErrorMsg = lang === 'ne'
             ? 'Firebase प्रमाणीकरण: यो इमेल Firebase Authentication मा दर्ता छैन।'
             : 'Firebase Auth: User not found in Firebase Console.';
+        } else if (fbErr?.code === 'auth/unauthorized-domain') {
+          const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+          firebaseErrorMsg = lang === 'ne'
+            ? `डोमेन अनुमति छैन (${host}): कृपया Firebase Console → Authentication → Settings → Authorized domains मा यो डोमेन थप्नुहोस्।`
+            : `Unauthorized domain (${host}): Add this live domain in Firebase Console → Authentication → Settings → Authorized domains.`;
+        } else if (fbErr?.code === 'auth/operation-not-allowed') {
+          firebaseErrorMsg = 'Firebase Auth: Email/Password sign-in provider is not enabled in Firebase Console.';
+        } else if (fbErr?.code === 'auth/invalid-api-key') {
+          firebaseErrorMsg = 'Firebase Auth: Invalid VITE_FIREBASE_API_KEY configured on this host.';
         } else if (fbErr?.code === 'auth/too-many-requests') {
           firebaseErrorMsg = lang === 'ne'
             ? 'धेरै असफल प्रयासहरूका कारण Firebase पहुँच रोकिएको छ।'
@@ -106,6 +115,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           firebaseErrorMsg = fbErr.message;
         }
       }
+    } else if (!firebaseReady && trimmedEmail === OFFICIAL_SUPERADMIN_EMAIL) {
+      firebaseErrorMsg = lang === 'ne'
+        ? 'यो लाइभ वेबसाइटमा Firebase सेटअप (VITE_FIREBASE_*) भेटिएन। होस्टिङ Environment Variables मा Firebase Keys थपेर पुनः Deploy गर्नुहोस्।'
+        : 'Firebase is not configured on this live deployment (missing VITE_FIREBASE_* environment variables on your hosting provider).';
     }
 
     // Direct Login on Firebase Authentication success
@@ -115,6 +128,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       setFailedAttempts(0);
       switchUser(user);
       onLoginSuccess();
+      setLoading(false);
+      return;
+    }
+
+    // Superadmin MUST authenticate via Firebase Cloud Auth
+    if (trimmedEmail === OFFICIAL_SUPERADMIN_EMAIL) {
+      setError(
+        firebaseErrorMsg ||
+        (lang === 'ne'
+          ? 'सुपरएडमिन लगइन असफल भयो। कृपया Firebase इमेल/पासवर्ड जाँच गर्नुहोस्।'
+          : 'Superadmin sign in failed. Please verify your Firebase credentials and domain settings.')
+      );
+      triggerShake();
       setLoading(false);
       return;
     }
@@ -185,7 +211,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         );
       } else {
         setError(
-          lang === 'ne' ? 'गलत लगइन आइडी वा पासवर्ड।' : 'Invalid Login ID or password. Please check your credentials.'
+          firebaseErrorMsg ||
+          (lang === 'ne' ? 'गलत लगइन आइडी वा पासवर्ड।' : 'Invalid Login ID or password. Please check your credentials.')
         );
       }
       triggerShake();
