@@ -29,6 +29,7 @@ const ASSESSMENT_METHODS = ['written', 'observation', 'oral', 'project', 'portfo
 export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly = false }) => {
   const { lang, t, currentUser } = useApp();
   const [syllabusList, setSyllabusList] = useState<SyllabusVersion[]>(store.getSyllabusVersions());
+  const [gradeFilter, setGradeFilter] = useState<'all' | number>('all');
   const [selectedVersionId, setSelectedVersionId] = useState<string>(syllabusList[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'curriculum' | 'import' | 'duplicate'>('curriculum');
 
@@ -603,22 +604,36 @@ export const SyllabusStudio: React.FC<{ isReadOnly?: boolean }> = ({ isReadOnly 
       {/* Tabs & Version Selector */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <label className="text-xs font-semibold text-slate-500">Curriculum Target:</label>
-          <div className="flex gap-1.5 flex-wrap">
-            {syllabusList.map((ver) => (
-              <button
-                key={ver.id}
-                onClick={() => setSelectedVersionId(ver.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                  selectedVersion?.id === ver.id
-                    ? 'bg-asynex-900 text-white shadow-xs'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                Grade {ver.grade} {ver.subject} (v{ver.version})
-              </button>
+          <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Curriculum Target:</label>
+          <select
+            value={gradeFilter}
+            onChange={(e) => {
+              const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
+              setGradeFilter(val);
+              const filtered = val === 'all' ? syllabusList : syllabusList.filter((v) => v.grade === val);
+              if (filtered[0]) setSelectedVersionId(filtered[0].id);
+            }}
+            className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+            title="Filter by Grade"
+          >
+            <option value="all">All Grades (1–5)</option>
+            {[1, 2, 3, 4, 5].map((g) => (
+              <option key={g} value={g}>Grade {g}</option>
             ))}
-          </div>
+          </select>
+
+          <select
+            value={selectedVersion?.id || ''}
+            onChange={(e) => setSelectedVersionId(e.target.value)}
+            className="h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 min-w-[230px] max-w-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10 shadow-2xs"
+            title="Select Curriculum Target"
+          >
+            {(gradeFilter === 'all' ? syllabusList : syllabusList.filter((v) => v.grade === gradeFilter)).map((ver) => (
+              <option key={ver.id} value={ver.id}>
+                Grade {ver.grade} • {ver.subject} (v{ver.version} • {ver.status === 'published' ? 'Published' : 'Draft'})
+              </option>
+            ))}
+          </select>
         </div>
 
         {!isReadOnly && (

@@ -25,7 +25,9 @@ import {
   Plus,
   X,
   LayoutGrid,
-  Table as TableIcon
+  Table as TableIcon,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 export const TeacherView: React.FC = () => {
@@ -420,35 +422,37 @@ export const TeacherView: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Class / Subject Selection */}
-          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex flex-wrap items-center gap-3">
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {isNe ? 'तोकिएको कक्षा:' : 'Class & Subject:'}
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {myAssignments.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedAssignmentId(a.id);
-                    setSelectedTermFilter('all');
-                    const newSyl = store.getPublishedSyllabus(a.grade, a.subject);
-                    const firstCh = newSyl?.chapters[0];
-                    if (firstCh) {
-                      setSelectedChapterId(firstCh.id);
-                      setSelectedIndicatorId(firstCh.indicators[0]?.id || '');
-                    }
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
-                    selectedAssignment?.id === a.id
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  Grade {a.grade} {a.section} • {a.subject}
-                </button>
-              ))}
+          {/* Class / Subject Minimalist Dropdown Bar */}
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
+              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                {isNe ? 'कक्षा र विषय:' : 'Class & Subject:'}
+              </label>
+              <select
+                value={selectedAssignment?.id || ''}
+                onChange={(e) => {
+                  const chosen = myAssignments.find((a) => a.id === e.target.value);
+                  if (!chosen) return;
+                  setSelectedAssignmentId(chosen.id);
+                  setSelectedTermFilter('all');
+                  const newSyl = store.getPublishedSyllabus(chosen.grade, chosen.subject);
+                  const firstCh = newSyl?.chapters[0];
+                  if (firstCh) {
+                    setSelectedChapterId(firstCh.id);
+                    setSelectedIndicatorId(firstCh.indicators[0]?.id || '');
+                  }
+                }}
+                className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 flex-1 max-w-sm"
+              >
+                {myAssignments.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    Grade {a.grade} ({a.section}) • {a.subject}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="text-[11px] text-slate-500 font-medium">
+              {myAssignments.length} {isNe ? 'तोकिएका कक्षाहरू' : 'assigned class(es)'} • <strong>{classStudents.length}</strong> {isNe ? 'विद्यार्थी' : 'students'}
             </div>
           </div>
 
@@ -501,139 +505,137 @@ export const TeacherView: React.FC = () => {
           {activeTab === 'marking' && (
             <div className="space-y-4">
               
-              {/* Chapter & Indicator Picker */}
-              <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-xs space-y-4">
-                
-                {/* Term Filter + Unit Selector */}
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      1. {isNe ? 'पाठ्यक्रम एकाइ / त्रैमासिक छान्नुहोस्:' : 'Select Term & Unit (CDC Primary):'}
-                    </div>
-                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
-                      {(['all', 1, 2, 3] as const).map((termOpt) => (
-                        <button
-                          key={String(termOpt)}
-                          type="button"
-                          onClick={() => {
-                            setSelectedTermFilter(termOpt);
-                            const filteredChs = termOpt === 'all'
-                              ? allAvailableChapters
-                              : allAvailableChapters.filter((c) => c.term === termOpt);
-                            if (filteredChs[0]) {
-                              setSelectedChapterId(filteredChs[0].id);
-                              setSelectedIndicatorId(filteredChs[0].indicators[0]?.id || '');
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
-                            selectedTermFilter === termOpt
-                              ? 'bg-white text-slate-900 shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          {termOpt === 'all'
-                            ? (isNe ? 'सबै' : 'All')
-                            : (isNe ? `त्रैमासिक ${termOpt}` : `Term ${termOpt}`)}
-                        </button>
+              {/* Minimalist Dropdown Picker for Term, Unit & Indicator */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  {/* Term Dropdown */}
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                      {isNe ? 'त्रैमासिक' : 'Term'}
+                    </label>
+                    <select
+                      value={String(selectedTermFilter)}
+                      onChange={(e) => {
+                        const val = e.target.value === 'all' ? 'all' : (Number(e.target.value) as 1 | 2 | 3);
+                        setSelectedTermFilter(val);
+                        const filteredChs = val === 'all'
+                          ? allAvailableChapters
+                          : allAvailableChapters.filter((c) => c.term === val);
+                        if (filteredChs[0]) {
+                          setSelectedChapterId(filteredChs[0].id);
+                          setSelectedIndicatorId(filteredChs[0].indicators[0]?.id || '');
+                        }
+                      }}
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    >
+                      <option value="all">{isNe ? 'सबै त्रैमासिक' : 'All Terms'}</option>
+                      <option value="1">{isNe ? 'त्रैमासिक १' : 'Term 1'}</option>
+                      <option value="2">{isNe ? 'त्रैमासिक २' : 'Term 2'}</option>
+                      <option value="3">{isNe ? 'त्रैमासिक ३' : 'Term 3'}</option>
+                    </select>
+                  </div>
+
+                  {/* Unit / Chapter Dropdown */}
+                  <div className="md:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                      1. {isNe ? 'पाठ / एकाइ (Unit)' : 'Syllabus Unit / Chapter'}
+                    </label>
+                    <select
+                      value={selectedChapter?.id || ''}
+                      onChange={(e) => {
+                        const ch = availableChapters.find((c) => c.id === e.target.value);
+                        if (!ch) return;
+                        setSelectedChapterId(ch.id);
+                        setSelectedIndicatorId(ch.indicators[0]?.id || '');
+                      }}
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    >
+                      {availableChapters.map((ch) => (
+                        <option key={ch.id} value={ch.id}>
+                          Unit {ch.order}: {isNe ? (ch.nameNe || ch.nameEn) : ch.nameEn} (Term {ch.term})
+                        </option>
                       ))}
-                    </div>
+                    </select>
                   </div>
 
-                  <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                    {availableChapters.map((ch) => (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedChapterId(ch.id);
-                          setSelectedIndicatorId(ch.indicators[0]?.id || '');
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition flex-shrink-0 flex items-center gap-1.5 border ${
-                          selectedChapter?.id === ch.id
-                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center font-bold ${
-                          selectedChapter?.id === ch.id
-                            ? 'bg-white/20 text-white'
-                            : 'bg-slate-200 text-slate-800'
-                        }`}>
-                          {ch.order}
-                        </span>
-                        <span>{isNe ? (ch.nameNe || ch.nameEn) : ch.nameEn}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Indicator Select Buttons + Quick Add Custom Indicator */}
-                {selectedChapter && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                        2. {isNe ? 'मूल्याङ्कन सूचक छान्नुहोस्:' : 'Select Learning Indicator to Mark:'}
-                      </div>
+                  {/* Learning Indicator Dropdown + Prev/Next + Add */}
+                  <div className="md:col-span-6">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                        2. {isNe ? 'मूल्याङ्कन सूचक (Target)' : 'Learning Indicator (1–4 pts)'}
+                      </label>
                       <button
                         type="button"
                         onClick={() => setShowAddIndicator(!showAddIndicator)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-md transition"
+                        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-700 hover:text-slate-950"
                       >
                         <Plus className="w-3 h-3" />
-                        <span>{isNe ? 'नयाँ सूचक थप्नुहोस्' : 'Add Indicator'}</span>
+                        <span>{isNe ? 'थप्नुहोस्' : 'Add Target'}</span>
                       </button>
                     </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!selectedChapter || selectedChapter.indicators.findIndex((i) => i.id === selectedIndicator?.id) <= 0}
+                        onClick={() => {
+                          if (!selectedChapter) return;
+                          const idx = selectedChapter.indicators.findIndex((i) => i.id === selectedIndicator?.id);
+                          if (idx > 0) setSelectedIndicatorId(selectedChapter.indicators[idx - 1].id);
+                        }}
+                        className="h-9 w-8 flex-shrink-0 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600 disabled:opacity-40"
+                        title="Previous indicator"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
 
-                    {showAddIndicator && (
-                      <form onSubmit={handleAddQuickIndicator} className="flex gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
-                        <input
-                          type="text"
-                          value={newIndName}
-                          onChange={(e) => setNewIndName(e.target.value)}
-                          placeholder={isNe ? 'नयाँ सिकाइ सूचक वा क्रियाकलापको नाम लेख्नुहोस्...' : 'e.g. Unit Test 1, Classwork, Oral Reading...'}
-                          className="flex-1 h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-900"
-                          required
-                        />
-                        <button
-                          type="submit"
-                          className="h-8 px-3 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
-                        >
-                          {isNe ? 'थप्नुहोस्' : 'Add'}
-                        </button>
-                      </form>
-                    )}
+                      <select
+                        value={selectedIndicator?.id || ''}
+                        onChange={(e) => setSelectedIndicatorId(e.target.value)}
+                        className="flex-1 h-9 px-2.5 rounded-lg border border-slate-900 bg-slate-900 text-white text-xs font-semibold focus:outline-none truncate"
+                      >
+                        {(selectedChapter?.indicators || []).map((ind) => (
+                          <option key={ind.id} value={ind.id}>
+                            {ind.order}. {isNe ? (ind.nameNe || ind.nameEn) : ind.nameEn}
+                          </option>
+                        ))}
+                      </select>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {selectedChapter.indicators.map((ind) => (
-                        <button
-                          key={ind.id}
-                          type="button"
-                          onClick={() => setSelectedIndicatorId(ind.id)}
-                          className={`w-full text-left p-3 rounded-lg text-xs transition border flex items-center justify-between gap-2 ${
-                            selectedIndicator?.id === ind.id
-                              ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
-                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className={`font-semibold truncate ${selectedIndicator?.id === ind.id ? 'text-white' : 'text-slate-900'}`}>
-                              {ind.order}. {isNe ? (ind.nameNe || ind.nameEn) : ind.nameEn}
-                            </div>
-                            <div className={`text-[11px] truncate mt-0.5 ${selectedIndicator?.id === ind.id ? 'text-slate-300' : 'text-slate-500'}`}>
-                              {isNe ? ind.nameEn : ind.nameNe}
-                            </div>
-                          </div>
-                          <span className={`text-[10px] px-2 py-0.5 rounded font-mono flex-shrink-0 ${
-                            selectedIndicator?.id === ind.id
-                              ? 'bg-white/15 text-white'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}>
-                            1–4
-                          </span>
-                        </button>
-                      ))}
+                      <button
+                        type="button"
+                        disabled={!selectedChapter || selectedChapter.indicators.findIndex((i) => i.id === selectedIndicator?.id) >= selectedChapter.indicators.length - 1}
+                        onClick={() => {
+                          if (!selectedChapter) return;
+                          const idx = selectedChapter.indicators.findIndex((i) => i.id === selectedIndicator?.id);
+                          if (idx >= 0 && idx < selectedChapter.indicators.length - 1) {
+                            setSelectedIndicatorId(selectedChapter.indicators[idx + 1].id);
+                          }
+                        }}
+                        className="h-9 w-8 flex-shrink-0 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600 disabled:opacity-40"
+                        title="Next indicator"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
+                </div>
+
+                {showAddIndicator && (
+                  <form onSubmit={handleAddQuickIndicator} className="flex gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                    <input
+                      type="text"
+                      value={newIndName}
+                      onChange={(e) => setNewIndName(e.target.value)}
+                      placeholder={isNe ? 'नयाँ सिकाइ सूचक वा क्रियाकलापको नाम लेख्नुहोस्...' : 'e.g. Unit Test 1, Classwork, Oral Reading...'}
+                      className="flex-1 h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-900"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      className="h-8 px-3 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                    >
+                      {isNe ? 'थप्नुहोस्' : 'Add'}
+                    </button>
+                  </form>
                 )}
 
                 {/* Progress + Filter + Quick Action Bar */}

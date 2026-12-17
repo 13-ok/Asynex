@@ -16,7 +16,9 @@ import {
   User,
   Send,
   Printer,
-  Users
+  Users,
+  ChevronDown,
+  ChevronRight
 } from 'lucide-react';
 
 export const ParentView: React.FC = () => {
@@ -50,8 +52,14 @@ export const ParentView: React.FC = () => {
   const childAssessments = selectedChild ? store.getAssessmentsForStudent(selectedChild.id) : [];
   const casSummary = calculateStudentCas(childAssessments, gradeBands);
 
-  // Group assessments by chapters
-  const syllabus = selectedChild ? store.getPublishedSyllabus(selectedChild.grade, 'Mathematics') : undefined;
+  // Dynamic subject selector & collapsible unit state
+  const assessedSubjects = Array.from(new Set(childAssessments.map((a) => a.subject).filter(Boolean)));
+  const parentSubjects = Array.from(new Set([...assessedSubjects, ...store.getSubjects()]));
+  const [selectedSubject, setSelectedSubject] = useState<string>(assessedSubjects[0] || parentSubjects[0] || 'Mathematics');
+  const [expandedUnits, setExpandedUnits] = useState<Record<string, boolean>>({});
+
+  // Group assessments by chapters for selected subject
+  const syllabus = selectedChild ? store.getPublishedSyllabus(selectedChild.grade, selectedSubject) : undefined;
   const chapters = syllabus?.chapters || [];
 
   // Announcements targeted to parents or all
@@ -241,61 +249,89 @@ export const ParentView: React.FC = () => {
             </div>
           )}
 
-          {/* Chapter-wise Breakdown */}
+          {/* Chapter-wise Breakdown with Subject Dropdown & Collapsible Units */}
           <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs space-y-4">
-            <h4 className="font-bold text-slate-900 text-sm">
-              Mathematics Assessment by CDC Unit (कक्षा ४ गणित)
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-bold text-slate-900 text-sm">
+                {lang === 'ne' ? `${selectedSubject} — सिकाइ एकाइ अनुसार मूल्याङ्कन` : `${selectedSubject} Assessment by CDC Unit`}
+              </h4>
+              <select
+                value={selectedSubject}
+                onChange={(e) => {
+                  setSelectedSubject(e.target.value);
+                  setExpandedUnits({});
+                }}
+                className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+              >
+                {parentSubjects.map((subj) => (
+                  <option key={subj} value={subj}>{subj}</option>
+                ))}
+              </select>
+            </div>
 
-            <div className="space-y-3">
-              {chapters.slice(0, 3).map((chapter) => {
+            <div className="space-y-2.5">
+              {chapters.map((chapter, idx) => {
                 const chapterRecords = childAssessments.filter((a) => a.chapterId === chapter.id);
+                const isExpanded = expandedUnits[chapter.id] ?? (idx === 0);
 
                 return (
-                  <div key={chapter.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="font-semibold text-slate-900 text-xs">
-                        Unit {chapter.order}: {chapter.nameEn} ({chapter.nameNe})
+                  <div key={chapter.id} className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedUnits((prev) => ({ ...prev, [chapter.id]: !isExpanded }))}
+                      className="w-full p-3.5 flex items-center justify-between text-left hover:bg-slate-100/70 transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isExpanded ? (
+                          <ChevronDown className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                        )}
+                        <span className="font-semibold text-slate-900 text-xs truncate">
+                          Unit {chapter.order}: {chapter.nameEn} ({chapter.nameNe})
+                        </span>
                       </div>
-                      <span className="text-[11px] text-slate-500">
+                      <span className="text-[11px] font-medium text-slate-500 flex-shrink-0 ml-2">
                         {chapterRecords.length} / {chapter.indicators.length} Assessed
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="space-y-1.5">
-                      {chapter.indicators.map((ind) => {
-                        const rec = chapterRecords.find((a) => a.indicatorId === ind.id);
-                        const effectiveRating = rec?.remedialRating !== undefined ? rec.remedialRating : rec?.rating;
-                        const meta = effectiveRating ? CAS_RATINGS[effectiveRating] : null;
+                    {isExpanded && (
+                      <div className="px-3.5 pb-3.5 space-y-1.5 border-t border-slate-200/70 pt-2.5">
+                        {chapter.indicators.map((ind) => {
+                          const rec = chapterRecords.find((a) => a.indicatorId === ind.id);
+                          const effectiveRating = rec?.remedialRating !== undefined ? rec.remedialRating : rec?.rating;
+                          const meta = effectiveRating ? CAS_RATINGS[effectiveRating] : null;
 
-                        return (
-                          <div
-                            key={ind.id}
-                            className="p-2.5 bg-white rounded-lg border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs"
-                          >
-                            <div>
-                              <div className="font-medium text-slate-800">{ind.nameEn}</div>
-                              <div className="text-slate-500 text-[11px]">{ind.nameNe}</div>
-                              {rec?.note && (
-                                <div className="text-[11px] text-slate-500 italic mt-0.5">
-                                  Teacher note: "{rec.note}"
-                                </div>
-                              )}
+                          return (
+                            <div
+                              key={ind.id}
+                              className="p-2.5 bg-white rounded-lg border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <div className="font-medium text-slate-800">{ind.nameEn}</div>
+                                <div className="text-slate-500 text-[11px]">{ind.nameNe}</div>
+                                {rec?.note && (
+                                  <div className="text-[11px] text-slate-500 italic mt-0.5">
+                                    Teacher note: "{rec.note}"
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                {meta ? (
+                                  <span className={`px-2 py-0.5 rounded-md border text-xs font-semibold ${meta.badgeClass}`}>
+                                    Level {meta.level} - {lang === 'ne' ? meta.nameNe : meta.nameEn}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400 text-xs">Pending assessment</span>
+                                )}
+                              </div>
                             </div>
-
-                            <div className="flex items-center gap-2">
-                              {meta ? (
-                                <span className={`px-2 py-0.5 rounded-md border text-xs font-semibold ${meta.badgeClass}`}>
-                                  Level {meta.level} - {lang === 'ne' ? meta.nameNe : meta.nameEn}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400 text-xs">Pending assessment</span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
